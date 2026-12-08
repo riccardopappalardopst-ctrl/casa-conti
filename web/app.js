@@ -1,0 +1,182 @@
+import {apiBase} from './config.js';
+
+const $ = id => document.getElementById(id);
+const money = new Intl.NumberFormat('it-IT', {style:'currency', currency:'EUR'});
+const euros = cents => cents == null ? '—' : money.format(cents / 100);
+const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({
+  '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
+}[c]));
+const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Rome'}).format(new Date());
+const italianDate = day => day ? day.split('-').reverse().join('/') : '—';
+const tax = stay => stay.guests == null ? null :
+  150 * stay.guests * Math.round((Date.parse(stay.end) - Date.parse(stay.start)) / 86400000);
+let key = '';
+let state;
+
+async function api(path, body) {
+  const response = await fetch(apiBase + '/api/' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: {'Authorization':'Bearer ' + key, 'Content-Type':'application/json'},
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache:'no-store',
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || 'Servizio non configurato o non disponibile.');
+  }
+  return response.status === 204 ? undefined : response.json();
+}
+
+function cents(value) {
+  const fields = /^(\d+)(?:[,.](\d{1,2}))?$/.exec(value.trim());
+  if (!fields) throw new Error('Inserisci un importo con al massimo due decimali.');
+  return Number(fields[1]) * 100 + Number((fields[2] || '').padEnd(2, '0'));
+}
+
+function setOptions(select, options) {
+  const previous = select.value;
+  select.innerHTML = options.map(([value, name]) =>
+    `<option value="${value}">${html(name)}</option>`).join('');
+  if (options.some(([value]) => String(value) === previous)) select.value = previous;
+}
+
+async function refresh() {
+  state = await api('state');
+  const homes = state.homes.map(x => [x.id, x.name]);
+  setOptions($('home'), [['', 'Tutti gli alloggi'], ...homes]);
+  setOptions($('expense-home'), homes);
+  $('homes').textContent = state.homes.map(x => x.name).join(' · ');
+  $('demo').hidden = !state.demo;
+  render();
+}
+
+function render() {
+  const annual = $('period').value === 'year';
+  $('year-label').hidden = !annual;
+  $('month-label').hidden = annual;
+  const period = annual ? $('year').value : $('month').value;
+  const includes = value => Boolean(period && value?.startsWith(period));
+  const home = Number($('home').value);
+  if (home) $('expense-home').value = home;
+  const selected = row => !home || row.home === home;
+  const expenses = state.expenses.filter(row => selected(row) && includes(row.day));
+  const confirmed = state.stays.filter(row => selected(row) && row.state === 'confirmed');
+  const byCheckout = confirmed.filter(row => includes(row.end));
+  const received = confirmed.filter(row => includes(row.paid)).reduce((sum, row) => sum + row.received, 0);
+  const spent = expenses.reduce((sum, row) => sum + row.amount, 0);
+  const expected = byCheckout.filter(row => row.platform === 'Airbnb' && row.expected !== null);
+  const openTax = confirmed.filter(row => row.platform === 'Booking.com' && !row.tax_paid);
+  const missing = openTax.filter(row => row.guests === null).length;
+  const due = openTax.reduce((sum,row) => sum + (tax(row) ?? 0), 0);
+  const paidTax = confirmed.filter(row => includes(row.tax_paid)).reduce((sum,row) => sum + (tax(row) ?? 0), 0);
+  const airTax = byCheckout.filter(row => row.platform === 'Airbnb').reduce((sum,row) => sum + (tax(row) ?? 0), 0);
+  const metric = (name, value, note, primary = false) =>
+    `<article class="metric ${primary ? 'primary' : ''}"><span>${name}</span><strong>${euros(value)}</strong><small>${note}</small></article>`;
+  $('metrics').innerHTML = metric('Netto di cassa', received - spent, 'Accrediti ricevuti meno spese', true) +
+    metric('Accrediti ricevuti', received, 'Per data di accredito') +
+    metric('Spese registrate', spent, 'Per data di pagamento') +
+    metric('Netto Airbnb calcolato', expected.length ? expected.reduce((sum,row) => sum + row.expected, 0) : null, 'Per data di check-out');
+  $('tax').innerHTML = `<dl><div><dt>Booking.com da versare</dt><dd>${euros(due)}</dd></div>
+    <div><dt>Booking.com versata nel periodo</dt><dd>${euros(paidTax)}</dd></div>
+    <div><dt>Airbnb gestita dal portale nel periodo</dt><dd>${euros(airTax)}</dd></div></dl>
+    <p class="muted">1,50 € per persona a notte. Il saldo Booking.com include tutti i periodi.</p>
+    ${missing ? `<p class="muted">Ospiti da indicare per ${missing} soggiorni Booking.com.</p>` : ''}`;
+  $('stays').innerHTML = state.stays.filter(selected).map(stayCard).join('') ||
+    '<p class="muted">Le prenotazioni importate appariranno qui.</p>';
+  $('expenses').innerHTML = expenses.map(row =>
+    `<div class="expense-line"><span>${html(row.category)} <small>${italianDate(row.day)}</small></span><strong>${euros(row.amount)}</strong></div>`
+  ).join('') || '<p class="muted">Nessuna spesa nel periodo.</p>';
+  $('confirmations').innerHTML = state.confirmations.filter(notice => !home || !notice.home || notice.home === home)
+    .map(notice => {
+      const matches = state.stays.filter(row => selected(row) && row.state === 'pending' &&
+        ['home','start','end'].every(field => notice[field] == null || notice[field] === row[field]));
+      return `<article class="entry"><h3>Booking.com · ${html(notice.code)}</h3>
+        ${matches.map(row => `<form data-action="match" data-stay="${row.id}" data-confirmation="${notice.id}">
+          <button class="outline">Abbina · ${html(homeName(row.home))} · ${italianDate(row.start)}–${italianDate(row.end)}</button>
+        </form>`).join('') || '<p class="muted">Nessuna richiesta compatibile.</p>'}</article>`;
+    }).join('') || '<p class="muted">Nessuna conferma in attesa.</p>';
+}
+
+function homeName(id) {
+  return state.homes.find(home => home.id === id)?.name || '';
+}
+
+function stayCard(row) {
+  const airbnb = row.platform === 'Airbnb';
+  const confirmed = row.state === 'confirmed';
+  return `<article class="entry">
+  <div class="entry-head"><div><h3>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h3>
+  <p class="muted">${html(homeName(row.home))} · ${italianDate(row.start)} – ${italianDate(row.end)}</p></div>
+  <span class="badge">${confirmed ? 'Confermata' : 'Richiesta'}</span></div>
+  <dl>${airbnb ? `<div><dt>Costo stanza</dt><dd>${euros(row.room)}</dd></div>
+  <div><dt>Commissione host IVA inclusa</dt><dd>${euros(row.fee)}</dd></div>
+  <div><dt>Ritenuta (21%)</dt><dd>${euros(row.room === null ? null : Math.floor((row.room * 21 + 50) / 100))}</dd></div>` : ''}
+  <div><dt>${airbnb ? 'Netto calcolato' : 'Importo della richiesta'}</dt><dd>${euros(row.expected)}</dd></div>
+  ${confirmed ? `<div><dt>Accredito ricevuto${row.paid ? ' · ' + italianDate(row.paid) : ''}</dt><dd>${euros(row.received)}</dd></div>` : ''}
+  <div><dt>Tassa di soggiorno</dt><dd>${euros(tax(row))}</dd></div></dl>
+  ${row.tax_paid ? `<p class="muted">Versata il ${italianDate(row.tax_paid)}</p>` : `<details><summary>Ospiti soggetti alla tassa${row.guests ? ' · ' + row.guests : ''}</summary>
+    <form data-action="guests" data-stay="${row.id}"><label>Persone<input type="number" min="1" max="1000" name="guests" value="${row.guests ?? ''}" required></label><button>Salva ospiti</button></form>
+  </details>`}
+  ${confirmed ? `<details><summary>${row.paid ? 'Aggiorna accredito' : 'Conferma accredito'}</summary>
+    <form data-action="payout" data-stay="${row.id}"><div class="pair"><label>Data<input type="date" name="paid" value="${row.paid || today}" required></label>
+    <label>Importo in euro<input name="received" inputmode="decimal" value="${row.received == null ? '' : (row.received / 100).toFixed(2).replace('.', ',')}" required></label></div><button>Salva accredito</button></form>
+  </details>` : ''}
+  ${confirmed && !airbnb && row.guests && !row.tax_paid ? `<details><summary>Registra versamento</summary>
+    <form data-action="tax" data-stay="${row.id}"><label>Data di versamento<input type="date" name="day" value="${today}" required></label><button>Segna come versata</button></form></details>` : ''}
+  </article>`;
+}
+
+$('month').value = today.slice(0,7);
+$('year').value = today.slice(0,4);
+$('expense').elements.day.value = today;
+if (location.hostname.endsWith('.github.io') && !apiBase) {
+  $('login-note').textContent = 'Servizio privato da configurare.';
+} else if (location.hostname.endsWith('.preview.chatgpt.site')) {
+  $('login-note').textContent = 'Chiave per l’anteprima dimostrativa: prova-casa-mo';
+}
+for (const id of ['home','period','month','year']) $(id).addEventListener('change', render);
+$('logout').addEventListener('click', () => location.reload());
+
+document.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.target;
+  const data = Object.fromEntries(new FormData(form));
+  const submit = form.querySelector('button');
+  submit.disabled = true;
+  $('status').textContent = '';
+  try {
+    if (form.id === 'access') {
+      key = data.key.trim();
+      await refresh();
+      if (state.demo) {
+        $('month').value = '2026-11';
+        $('year').value = '2026';
+        render();
+      }
+      form.reset();
+      $('login').hidden = true;
+      $('workspace').hidden = false;
+      $('logout').hidden = false;
+      return;
+    }
+    if (form.id === 'expense') {
+      await api('expenses', {...data, home:Number(data.home), amount:cents(data.amount)});
+      form.elements.amount.value = '';
+    } else if (form.id === 'new-home') {
+      await api('homes', data);
+      form.reset();
+    } else {
+      const {action, stay, confirmation} = form.dataset;
+      if (action === 'match') data.confirmation = Number(confirmation);
+      if (action === 'guests') data.guests = Number(data.guests);
+      if (action === 'payout') data.received = cents(data.received);
+      await api(`stays/${stay}/${action}`, data);
+    }
+    await refresh();
+    $('status').textContent = 'Modifica salvata.';
+  } catch (error) {
+    $('status').textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+});

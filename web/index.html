@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Casa Conti</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<header><div class="brand"><span class="logo" aria-hidden="true">⌂</span> Casa Conti</div><button id="logout" class="quiet" hidden>Esci</button></header>
+<main>
+<section id="login" class="panel login">
+<p class="eyebrow">GESTIONALE ALLOGGI</p><h1>Accedi a Casa Conti</h1>
+<form id="access"><label>Chiave di accesso<input type="password" name="key" autocomplete="current-password" required></label><button>Accedi</button></form>
+<p id="login-note" class="muted"></p>
+</section>
+<div id="workspace" hidden>
+<div class="intro"><div><p class="eyebrow">GESTIONE ALLOGGI</p><h1>Panoramica</h1><p id="demo" class="muted" hidden>Anteprima privata con dati dimostrativi.</p></div><div class="filters">
+<label>Alloggio<select id="home"></select></label>
+<label>Periodo<select id="period"><option value="month">Mensile</option><option value="year">Annuale</option></select></label>
+<label id="month-label">Mese<input type="month" id="month"></label>
+<label id="year-label" hidden>Anno<input type="number" id="year" min="2000" max="9999"></label>
+</div></div>
+<div id="metrics" class="metrics"></div>
+<div class="columns"><div>
+<section class="panel"><h2>Prenotazioni</h2><div id="stays"></div></section>
+<section class="panel"><h2>Spese del periodo</h2><div id="expenses"></div></section>
+</div><aside>
+<section class="panel"><h2>Conferme da abbinare</h2><div id="confirmations"></div></section>
+<section class="panel"><h2>Tassa di soggiorno</h2><div id="tax"></div></section>
+<section class="panel"><h2>Registra spesa</h2>
+<form id="expense"><label>Alloggio<select id="expense-home" name="home" required></select></label>
+<label>Categoria<select name="category"><option>Pulizie</option><option>Bollette</option><option>Lavanderia</option><option>Commissioni</option><option>Altro</option></select></label>
+<div class="pair"><label>Data<input type="date" name="day" required></label><label>Importo in euro<input name="amount" inputmode="decimal" placeholder="0,00" required></label></div><button>Registra spesa</button></form></section>
+<section class="panel"><h2>Alloggi</h2><p id="homes" class="muted"></p><form id="new-home"><label>Nome<input name="name" maxlength="160" required></label><button>Aggiungi alloggio</button></form></section>
+</aside></div>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+</main>
+</body></html>
