@@ -4,6 +4,7 @@ on:
     branches: [main]
   workflow_dispatch:
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -22,5 +23,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
+      - name: Attendi la disponibilità dei file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..15}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=github-pages" --jq '.artifacts | length' | grep -Eq '^[1-9]'; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "GitHub non ha reso disponibili i file per Pages."
+          exit 1
       - uses: actions/deploy-pages@v4
         id: deployment
