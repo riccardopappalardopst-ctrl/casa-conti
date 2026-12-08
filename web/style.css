@@ -46,3 +46,5 @@ details form,.entry>form{margin-top:8px}
 #status:not(:empty){position:fixed;bottom:16px;inset-inline:5%;margin:auto;width:max-content;max-width:90%;padding:10px 16px;background:#172a27;color:#fff;border-radius:10px;box-shadow:0 6px 20px #0003}
 @media(max-width:800px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.columns{grid-template-columns:1fr}}
 @media(max-width:420px){main{margin-top:24px}.panel,.metric{padding:14px}.filters{gap:7px}.entry-head{flex-wrap:wrap}}
+
+.google-login{display:inline-flex;align-items:center;min-height:44px;background:var(--accent);border-radius:8px;color:#fff;padding:8px 14px;text-decoration:none;font-weight:650}

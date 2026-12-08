@@ -1,4 +1,4 @@
-import {apiBase} from './config.js';
+import {apiBase, googleWorker} from './config.js';
 
 const $ = id => document.getElementById(id);
 const money = new Intl.NumberFormat('it-IT', {style:'currency', currency:'EUR'});
@@ -10,19 +10,22 @@ const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Rome'}).format(
 const italianDate = day => day ? day.split('-').reverse().join('/') : '—';
 const tax = stay => stay.guests == null ? null :
   150 * stay.guests * Math.round((Date.parse(stay.end) - Date.parse(stay.start)) / 86400000);
+const workerMode = location.origin === googleWorker;
 let key = '';
 let state;
 
 async function api(path, body) {
   const response = await fetch(apiBase + '/api/' + path, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: {'Authorization':'Bearer ' + key, 'Content-Type':'application/json'},
+    headers: {'Content-Type':'application/json', ...(workerMode ? {} : {Authorization:'Bearer ' + key})},
     body: body === undefined ? undefined : JSON.stringify(body),
     cache:'no-store',
   });
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(error.error || 'Servizio non configurato o non disponibile.');
+    const failure = new Error(error.error || 'Servizio non configurato o non disponibile.');
+    failure.status = response.status;
+    throw failure;
   }
   return response.status === 204 ? undefined : response.json();
 }
@@ -129,13 +132,33 @@ function stayCard(row) {
 $('month').value = today.slice(0,7);
 $('year').value = today.slice(0,4);
 $('expense').elements.day.value = today;
-if (location.hostname.endsWith('.github.io') && !apiBase) {
-  $('login-note').textContent = 'Servizio privato da configurare.';
+function showWorkspace() {
+  $('login').hidden = true;
+  $('workspace').hidden = false;
+  $('logout').hidden = false;
+}
+if (workerMode || (location.hostname.endsWith('.github.io') && !apiBase)) {
+  $('access').hidden = true;
+  $('google-login').href = googleWorker + '/auth/google';
+  $('google-login').hidden = false;
+  if (workerMode) {
+    refresh().then(showWorkspace).catch(error => {
+      if (error.status !== 401) $('status').textContent = error.message;
+    });
+  }
 } else if (location.hostname.endsWith('.preview.chatgpt.site')) {
   $('login-note').textContent = 'Chiave per l’anteprima dimostrativa: prova-casa-mo';
 }
 for (const id of ['home','period','month','year']) $(id).addEventListener('change', render);
-$('logout').addEventListener('click', () => location.reload());
+$('logout').addEventListener('click', async () => {
+  try {
+    if (workerMode) await api('logout', {});
+    location.reload();
+  } catch (error) {
+    if (error.status === 401) location.reload();
+    else $('status').textContent = error.message;
+  }
+});
 
 document.addEventListener('submit', async event => {
   event.preventDefault();
@@ -154,9 +177,7 @@ document.addEventListener('submit', async event => {
         render();
       }
       form.reset();
-      $('login').hidden = true;
-      $('workspace').hidden = false;
-      $('logout').hidden = false;
+      showWorkspace();
       return;
     }
     if (form.id === 'expense') {
