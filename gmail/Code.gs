@@ -287,7 +287,8 @@ function record_(headers, body, source) {
   const code = air ? field_(body,/^codice di conferma$/i) : '';
   if (air && !/^[A-Z\d]{6,20}$/.test(code)) return null;
   const room = air ? cents_(field_(body,/^costo (?:della )?stanza$/i)) : null;
-  const fee = air ? cents_(field_(body,/^commissione host IVA inclusa$/i)) : null;
+  const fee = cents_(field_(body, air ? /^commissione host IVA inclusa$/i
+    : /^commissione Booking\.com IVA inclusa$/i));
   return {kind:air ? 'airbnb_confirmation' : 'booking_request', source, start, end,
     ...(code ? {code} : {}), ...(amount !== null ? {amount_cents:amount} : {}),
     ...(room !== null ? {room_cents:room} : {}), ...(fee !== null ? {fee_cents:fee} : {})};

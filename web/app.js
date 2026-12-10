@@ -67,7 +67,7 @@ function render() {
   const byCheckout = confirmed.filter(row => includes(row.end));
   const received = confirmed.filter(row => includes(row.paid)).reduce((sum, row) => sum + row.received, 0);
   const spent = expenses.reduce((sum, row) => sum + row.amount, 0);
-  const expected = byCheckout.filter(row => row.platform === 'Airbnb' && row.expected !== null);
+  const expected = byCheckout.filter(row => row.platform === 'Airbnb' && row.room !== null && row.expected !== null);
   const openTax = confirmed.filter(row => row.platform === 'Booking.com' && !row.tax_paid);
   const missing = openTax.filter(row => row.guests === null).length;
   const due = openTax.reduce((sum,row) => sum + (tax(row) ?? 0), 0);
@@ -107,6 +107,7 @@ function homeName(id) {
 function stayCard(row) {
   const airbnb = row.platform === 'Airbnb';
   const confirmed = row.state === 'confirmed';
+  const bookingEstimate = row.expected !== null && row.fee !== null ? row.expected - row.fee : null;
   return `<article class="entry">
   <div class="entry-head"><div><h3>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h3>
   <p class="muted">${html(homeName(row.home))} · ${italianDate(row.start)} – ${italianDate(row.end)}</p></div>
@@ -114,7 +115,10 @@ function stayCard(row) {
   <dl>${airbnb ? `<div><dt>Costo stanza</dt><dd>${euros(row.room)}</dd></div>
   <div><dt>Commissione host IVA inclusa</dt><dd>${euros(row.fee)}</dd></div>
   <div><dt>Ritenuta (21%)</dt><dd>${euros(row.room === null ? null : Math.floor((row.room * 21 + 50) / 100))}</dd></div>` : ''}
-  <div><dt>${airbnb ? 'Netto calcolato' : 'Importo della richiesta'}</dt><dd>${euros(row.expected)}</dd></div>
+  <div><dt>${airbnb ? (row.room === null ? 'Compenso email prima della ritenuta' : 'Netto previsto') : 'Prezzo totale Booking.com'}</dt><dd>${euros(row.expected)}</dd></div>
+  ${airbnb && (row.room === null || row.expected === null) ? '<div><dt>Netto previsto</dt><dd>Da calcolare</dd></div>' : ''}
+  ${!airbnb ? `<div><dt>Commissione Booking.com IVA inclusa</dt><dd>${euros(row.fee)}</dd></div>
+  <div><dt>Previsto dopo commissione</dt><dd>${bookingEstimate === null ? 'Da calcolare' : euros(bookingEstimate)}</dd></div>` : ''}
   ${confirmed ? `<div><dt>Accredito ricevuto${row.paid ? ' · ' + italianDate(row.paid) : ''}</dt><dd>${euros(row.received)}</dd></div>` : ''}
   <div><dt>Tassa di soggiorno</dt><dd>${euros(tax(row))}</dd></div></dl>
   ${row.tax_paid ? `<p class="muted">Versata il ${italianDate(row.tax_paid)}</p>` : `<details><summary>Ospiti soggetti alla tassa${row.guests ? ' · ' + row.guests : ''}</summary>

@@ -160,9 +160,6 @@ async function importNotice(request, env) {
   }
   const source = text(data, 'source');
   const db = env.DB;
-  if (await db.prepare('SELECT 1 FROM imports WHERE source=?').bind(source).first()) {
-    return new Response(null, {status:204});
-  }
   const confirmation = kind === 'booking_confirmation';
   const airbnb = kind === 'airbnb_confirmation';
   let home = optional(integer, 'home', 1);
@@ -176,6 +173,7 @@ async function importNotice(request, env) {
   if (start && end && end <= start) fail(400, 'Il check-out deve seguire il check-in.');
   const code = kind === 'booking_request' ? optional(text, 'code') : text(data, 'code');
   let insert;
+  const updates = [];
   if (confirmation) {
     insert = db.prepare(`INSERT INTO confirmations(code,home,start,end)
       SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM imports WHERE source=?)
@@ -183,19 +181,26 @@ async function importNotice(request, env) {
   } else {
     const guests = optional(integer, 'guests', 1, 1000);
     const room = airbnb ? optional(integer, 'room_cents') : null;
-    const fee = airbnb ? optional(integer, 'fee_cents') : null;
+    const fee = optional(integer, 'fee_cents');
     const amount = optional(integer, 'amount_cents');
     const beforeTax = room !== null && fee !== null ? room - fee : amount;
     const expected = airbnb
-      ? (room === null || beforeTax === null ? null : beforeTax - Math.floor((room * 21 + 50) / 100))
+      ? (room === null || beforeTax === null ? beforeTax : beforeTax - Math.floor((room * 21 + 50) / 100))
       : amount;
+    if (airbnb && expected !== null) {
+      updates.push(db.prepare(`UPDATE stays SET expected=?, room=COALESCE(?,room), fee=COALESCE(?,fee)
+        WHERE platform='Airbnb' AND code=? AND home=? AND start=? AND end=?
+        AND (expected IS NULL OR (room IS NULL AND ? IS NOT NULL))
+        AND (room IS NULL OR ? IS NOT NULL)`)
+        .bind(expected, room, fee, code, home, start, end, room, room));
+    }
     insert = db.prepare(`INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected)
       SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM imports WHERE source=?)
       ON CONFLICT(platform,code) DO NOTHING`)
       .bind(home, airbnb ? 'Airbnb' : 'Booking.com', airbnb ? 'confirmed' : 'pending',
         code, start, end, guests, room, fee, expected, source);
   }
-  await db.batch([insert, db.prepare('INSERT OR IGNORE INTO imports(source) VALUES (?)').bind(source)]);
+  await db.batch([...updates, insert, db.prepare('INSERT OR IGNORE INTO imports(source) VALUES (?)').bind(source)]);
   return new Response(null, {status:204});
 }
 async function api(request, url, env) {
