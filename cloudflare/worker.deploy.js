@@ -179,7 +179,14 @@ async function importNotice(request, env) {
   const db = env.DB;
   const confirmation = kind === 'booking_confirmation';
   const airbnb = kind === 'airbnb_confirmation';
+  const seen = await db.prepare('SELECT 1 FROM imports WHERE source=?').bind(source).first();
+  if (seen && !airbnb) return new Response(null, {status:204});
+  const code = kind === 'booking_request' ? optional(text, 'code') : text(data, 'code');
   let home = optional(integer, 'home', 1);
+  if (seen && home === null) {
+    home = (await db.prepare("SELECT home FROM stays WHERE platform='Airbnb' AND code=?").bind(code).first())?.home;
+    if (home == null) return new Response(null, {status:204});
+  }
   if (!confirmation && home === null) {
     const {results} = await db.prepare('SELECT id FROM homes LIMIT 2').all();
     if (results.length !== 1) fail(400, 'Indicare l’alloggio.');
@@ -188,7 +195,6 @@ async function importNotice(request, env) {
   const start = confirmation ? optional(date, 'start') : date(data, 'start');
   const end = confirmation ? optional(date, 'end') : date(data, 'end');
   if (start && end && end <= start) fail(400, 'Il check-out deve seguire il check-in.');
-  const code = kind === 'booking_request' ? optional(text, 'code') : text(data, 'code');
   let insert;
   const updates = [];
   if (confirmation) {
