@@ -295,9 +295,12 @@ function record_(headers, body, source) {
   if (!air && amount === null) return null;
   const code = air ? field_(body,/^codice di conferma$/i) : '';
   if (air && !/^[A-Z\d]{6,20}$/.test(code)) return null;
-  const room = air ? cents_(field_(body,/^costo (?:della )?stanza$/i)) : null;
-  const fee = cents_(field_(body, air ? /^commissione host IVA inclusa$/i
-    : /^commissione Booking\.com IVA inclusa$/i));
+  const room = air ? cents_(field_(body,
+    /^(?:costo (?:della )?stanza|costi della stanza per \d+ nott[ei])$/i)) : null;
+  const feeLine = field_(body, air
+    ? /^(?:commissione host IVA inclusa|costi del servizio dell['’]host \(\d+(?:[,.]\d+)?% \+ IVA\))$/i
+    : /^commissione Booking\.com IVA inclusa$/i);
+  const fee = cents_(air ? feeLine.replace(/^[-−]\s*/, '') : feeLine);
   return {kind:air ? 'airbnb_confirmation' : 'booking_request', source, start, end,
     ...(code ? {code} : {}), ...(amount !== null ? {amount_cents:amount} : {}),
     ...(room !== null ? {room_cents:room} : {}), ...(fee !== null ? {fee_cents:fee} : {})};
