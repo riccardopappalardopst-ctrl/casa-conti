@@ -13,3 +13,12 @@ Il Worker include gli stessi file dell'interfaccia pubblicati su GitHub Pages. D
 Il client Google deve usare il redirect https://casa-conti.riccardo-pappalardo-pst.workers.dev/auth/google/callback. In modalità Test l'account autorizzato deve essere tra gli utenti di test. Questa versione usa i soli scope openid ed email. L'importazione Gmail è un flusso separato ancora da collegare.
 
 Dopo una modifica a worker.js o ai file in web, rigenera worker.deploy.js con `python cloudflare/build_worker.py` prima di pubblicarlo di nuovo.
+
+## Ricezione delle notifiche verificate
+
+L'automazione Gmail esistente scrive nell'archivio del connettore Casa Conti. Per scrivere in D1, il mittente delle notifiche strutturate deve poter leggere la propria copia del segreto IMPORT_KEY e usare l'endpoint HTTPS del Worker /api/import. Non usare la chiave di login Google a questo scopo.
+
+- In Cloudflare, aggiungi IMPORT_KEY come Secret con almeno 32 caratteri casuali e pubblica worker.deploy.js.
+- Invia POST JSON con Authorization: Bearer seguito dalla chiave, usando i campi descritti nel README principale. Un GET autenticato sullo stesso endpoint restituisce 204 e permette di verificare la configurazione senza inserire dati.
+- Il Worker memorizza i soli campi utili e scarta gli altri. Una richiesta ripetuta con lo stesso identificativo source non crea nuove righe. Le conferme Booking.com restano in attesa di abbinamento e gli accrediti restano da registrare.
+- La configurazione del mittente orario richiede un ambiente che possa custodire la chiave. Non inserire la chiave nel prompt di un'automazione, nel browser o nel repository.

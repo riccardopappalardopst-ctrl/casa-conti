@@ -142,6 +142,62 @@ async function updateStay(db, id, action, data) {
   }
   if (!result.meta.changes) fail(409, 'Operazione non disponibile per questa prenotazione.');
 }
+async function importNotice(request, env) {
+  if (!env.IMPORT_KEY || env.IMPORT_KEY.length < 32) fail(503, 'Importazione da configurare.');
+  const auth = request.headers.get('Authorization') || '';
+  if (!auth.startsWith('Bearer ') || !crypto.subtle.timingSafeEqual(
+    new TextEncoder().encode(await hash(auth.slice(7))),
+    new TextEncoder().encode(await hash(env.IMPORT_KEY)),
+  )) fail(401, 'Chiave di importazione non valida.');
+  if (request.method === 'GET') return new Response(null, {status:204});
+  if (request.method !== 'POST') fail(405, 'Metodo non supportato.');
+
+  const data = await body(request);
+  const optional = (read, field, ...limits) => data[field] == null ? null : read(data, field, ...limits);
+  const kind = text(data, 'kind');
+  if (!['airbnb_confirmation','booking_request','booking_confirmation'].includes(kind)) {
+    fail(400, 'Tipo di notifica non supportato.');
+  }
+  const source = text(data, 'source');
+  const db = env.DB;
+  if (await db.prepare('SELECT 1 FROM imports WHERE source=?').bind(source).first()) {
+    return new Response(null, {status:204});
+  }
+  const confirmation = kind === 'booking_confirmation';
+  const airbnb = kind === 'airbnb_confirmation';
+  let home = optional(integer, 'home', 1);
+  if (!confirmation && home === null) {
+    const {results} = await db.prepare('SELECT id FROM homes LIMIT 2').all();
+    if (results.length !== 1) fail(400, 'Indicare l’alloggio.');
+    home = results[0].id;
+  }
+  const start = confirmation ? optional(date, 'start') : date(data, 'start');
+  const end = confirmation ? optional(date, 'end') : date(data, 'end');
+  if (start && end && end <= start) fail(400, 'Il check-out deve seguire il check-in.');
+  const code = kind === 'booking_request' ? optional(text, 'code') : text(data, 'code');
+  let insert;
+  if (confirmation) {
+    insert = db.prepare(`INSERT INTO confirmations(code,home,start,end)
+      SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM imports WHERE source=?)
+      ON CONFLICT(code) DO NOTHING`).bind(code, home, start, end, source);
+  } else {
+    const guests = optional(integer, 'guests', 1, 1000);
+    const room = airbnb ? optional(integer, 'room_cents') : null;
+    const fee = airbnb ? optional(integer, 'fee_cents') : null;
+    const amount = optional(integer, 'amount_cents');
+    const beforeTax = room !== null && fee !== null ? room - fee : amount;
+    const expected = airbnb
+      ? (room === null || beforeTax === null ? null : beforeTax - Math.floor((room * 21 + 50) / 100))
+      : amount;
+    insert = db.prepare(`INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected)
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM imports WHERE source=?)
+      ON CONFLICT(platform,code) DO NOTHING`)
+      .bind(home, airbnb ? 'Airbnb' : 'Booking.com', airbnb ? 'confirmed' : 'pending',
+        code, start, end, guests, room, fee, expected, source);
+  }
+  await db.batch([insert, db.prepare('INSERT OR IGNORE INTO imports(source) VALUES (?)').bind(source)]);
+  return new Response(null, {status:204});
+}
 async function api(request, url, env) {
   const session = getCookie(request, '__Host-casa-session');
   if (!/^[a-f0-9]{64}$/.test(session || '')) fail(401, 'Accedi con Google.');
@@ -176,6 +232,7 @@ async function route(request, env) {
   if (request.method === 'GET' && ['/auth/google','/auth/google/callback'].includes(url.pathname)) {
     return login(request, url, env);
   }
+  if (url.pathname === '/api/import') return importNotice(request, env);
   if (url.pathname.startsWith('/api/')) return api(request, url, env);
   if (request.method === 'GET' && Object.hasOwn(assets, url.pathname)) {
     const [contentType, content] = assets[url.pathname];
