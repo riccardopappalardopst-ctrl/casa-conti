@@ -39,7 +39,14 @@ function scan_(write) {
     });
     for (const item of page.messages || []) {
       const message = Gmail.Users.Messages.get('me', item.id, {format:'raw'});
-      const records = parse_(decode_(message.raw), item.id, forwarder);
+      let records;
+      try {
+        records = parse_(decode_(message.raw), item.id, forwarder);
+      } catch (error) {
+        if (!(error instanceof MailDecodeError)) throw error;
+        counts.daVerificare++;
+        continue;
+      }
       if (!records.length) counts.daVerificare++;
       for (const record of records) {
         try {
@@ -66,9 +73,22 @@ function deliver_(record) {
   if (status !== 204) throw new Error('Il Worker ha risposto con HTTP ' + status + '.');
 }
 
+class MailDecodeError extends Error {}
+
 function decode_(raw, web = true, charset = 'UTF-8') {
-  const bytes = web ? Utilities.base64DecodeWebSafe(raw) : Utilities.base64Decode(raw);
-  return Utilities.newBlob(bytes).getDataAsString(charset);
+  if (typeof raw !== 'string' || !raw.trim()) throw new MailDecodeError('Contenuto Gmail mancante.');
+  const compact = raw.replace(/\s/g,'').replace(/=+$/,'');
+  const alphabet = web ? /^[A-Za-z0-9_-]+$/ : /^[A-Za-z0-9+/]+$/;
+  if (!alphabet.test(compact) || compact.length % 4 === 1) {
+    throw new MailDecodeError('Contenuto Base64 non valido.');
+  }
+  const normalized = compact.padEnd(Math.ceil(compact.length / 4) * 4, '=');
+  try {
+    const bytes = web ? Utilities.base64DecodeWebSafe(normalized) : Utilities.base64Decode(normalized);
+    return Utilities.newBlob(bytes).getDataAsString(charset);
+  } catch (_) {
+    throw new MailDecodeError('Contenuto Gmail non decodificabile.');
+  }
 }
 
 function entity_(raw) {
