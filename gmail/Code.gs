@@ -38,10 +38,10 @@ function scan_(write) {
       q:'newer_than:7d -in:spam -in:trash ' + SUBJECTS, maxResults:100, pageToken,
     });
     for (const item of page.messages || []) {
-      const message = Gmail.Users.Messages.get('me', item.id, {format:'raw'});
+      const rawMessage = fetchRaw_(item.id);
       let records;
       try {
-        const raw = decode_(message.raw);
+        const raw = decode_(rawMessage);
         const sender = address_(entity_(raw).headers.from);
         if (![forwarder, 'automated@airbnb.com', 'noreply@booking.com'].includes(sender)) {
           counts.mittenteNonRiconosciuto++;
@@ -51,6 +51,7 @@ function scan_(write) {
         if (!(error instanceof MailDecodeError)) throw error;
         counts.daVerificare++;
         counts.erroriDecodifica++;
+        console.warn(error.message);
         continue;
       }
       if (!records.length) counts.daVerificare++;
@@ -68,6 +69,18 @@ function scan_(write) {
   } while (pageToken);
   console.log(JSON.stringify(counts));
   if (counts.erroriInvio) throw new Error('Alcune notifiche saranno riprovate al prossimo controllo.');
+}
+
+function fetchRaw_(id) {
+  const url = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent(id) + '?format=raw';
+  const response = UrlFetchApp.fetch(url, {
+    headers:{Authorization:'Bearer ' + ScriptApp.getOAuthToken()},
+    followRedirects:false,
+    muteHttpExceptions:true,
+  });
+  const status = response.getResponseCode();
+  if (status !== 200) throw new Error('Gmail API ha risposto con HTTP ' + status + '.');
+  return JSON.parse(response.getContentText()).raw;
 }
 
 function deliver_(record) {
@@ -88,13 +101,35 @@ function decode_(raw, web = true, charset = 'UTF-8') {
   if (!alphabet.test(compact) || compact.length % 4 === 1) {
     throw new MailDecodeError('Contenuto Base64 non valido.');
   }
-  const normalized = compact.padEnd(Math.ceil(compact.length / 4) * 4, '=');
+  const standard = compact.replace(/-/g,'+').replace(/_/g,'/');
+  const alphabet64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const bytes = [];
+  let value = 0;
+  let bits = 0;
+  for (const digit of standard) {
+    value = (value << 6) | alphabet64.indexOf(digit);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((value >>> bits) & 255);
+    }
+  }
+  return textBytes_(bytes, charset);
+}
+
+function textBytes_(bytes, charset) {
+  if (/^utf-?8$/i.test(charset)) {
+    const encoded = bytes.map(value => '%' + (value & 255).toString(16).padStart(2,'0')).join('');
+    try {
+      return decodeURIComponent(encoded);
+    } catch (_) {
+      throw new MailDecodeError('Contenuto Gmail con caratteri UTF-8 non validi.');
+    }
+  }
   try {
-    const standard = web ? normalized.replace(/-/g,'+').replace(/_/g,'/') : normalized;
-    const bytes = Utilities.base64Decode(standard);
-    return Utilities.newBlob(bytes).getDataAsString(charset);
+    return Utilities.newBlob(bytes.map(value => value > 127 ? value - 256 : value)).getDataAsString(charset);
   } catch (_) {
-    throw new MailDecodeError('Contenuto Gmail non decodificabile.');
+    throw new MailDecodeError('Codifica dei caratteri Gmail non supportata.');
   }
 }
 
@@ -126,7 +161,7 @@ function decodedBody_(part) {
         bytes.push(value > 127 ? value - 256 : value);
       }
     }
-    return Utilities.newBlob(bytes).getDataAsString(charset);
+    return textBytes_(bytes, charset);
   }
   return part.body;
 }
