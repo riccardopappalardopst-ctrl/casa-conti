@@ -1,7 +1,6 @@
-const pages = 'https://riccardopappalardopst-ctrl.github.io/casa-conti';
 const worker = 'https://casa-conti.riccardo-pappalardo-pst.workers.dev';
 const callback = worker + '/auth/google/callback';
-const assets = new Set(['/','/app.js','/style.css','/config.js']);
+const assets = /* BUILD_ASSETS */ null;
 const sessionMaxAge = 30 * 24 * 60 * 60;
 
 class RequestError extends Error {
@@ -178,10 +177,10 @@ async function route(request, env) {
     return login(request, url, env);
   }
   if (url.pathname.startsWith('/api/')) return api(request, url, env);
-  if (request.method === 'GET' && assets.has(url.pathname)) {
-    const asset = await fetch(pages + url.pathname, {redirect:'error'});
-    return new Response(asset.body, {status:asset.status, headers:{
-      'Content-Type':asset.headers.get('Content-Type') || 'text/plain',
+  if (request.method === 'GET' && Object.hasOwn(assets, url.pathname)) {
+    const [contentType, content] = assets[url.pathname];
+    return new Response(content, {headers:{
+      'Content-Type':contentType,
       'Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     }});
   }
