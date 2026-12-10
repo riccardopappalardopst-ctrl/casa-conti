@@ -104,10 +104,20 @@ function homeName(id) {
   return state.homes.find(home => home.id === id)?.name || '';
 }
 
+function bookingCosts(total) {
+  if (total == null) return null;
+  const commission = Math.round(total * 15 / 100);
+  const withholding = Math.round(total * 21 / 100);
+  const transaction = Math.round(total * 15 / 1000);
+  const vat = Math.round((commission + transaction) * 22 / 100);
+  return {commission, withholding, transaction, vat,
+    net: total - commission - withholding - transaction - vat};
+}
+
 function stayCard(row) {
   const airbnb = row.platform === 'Airbnb';
   const confirmed = row.state === 'confirmed';
-  const bookingEstimate = row.expected !== null && row.fee !== null ? row.expected - row.fee : null;
+  const booking = airbnb ? null : bookingCosts(row.expected);
   return `<article class="entry">
   <div class="entry-head"><div><h3>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h3>
   <p class="muted">${html(homeName(row.home))} · ${italianDate(row.start)} – ${italianDate(row.end)}</p></div>
@@ -117,8 +127,12 @@ function stayCard(row) {
   <div><dt>Ritenuta (21%)</dt><dd>${euros(row.room === null ? null : Math.floor((row.room * 21 + 50) / 100))}</dd></div>` : ''}
   <div><dt>${airbnb ? (row.room === null ? 'Compenso email prima della ritenuta' : 'Netto previsto') : 'Prezzo totale Booking.com'}</dt><dd>${euros(row.expected)}</dd></div>
   ${airbnb && (row.room === null || row.expected === null) ? '<div><dt>Netto previsto</dt><dd>Da calcolare</dd></div>' : ''}
-  ${!airbnb ? `<div><dt>Commissione Booking.com IVA inclusa</dt><dd>${euros(row.fee)}</dd></div>
-  <div><dt>Previsto dopo commissione</dt><dd>${bookingEstimate === null ? 'Da calcolare' : euros(bookingEstimate)}</dd></div>` : ''}
+  ${booking ? `<div><dt>Commissione Booking.com (15%)</dt><dd>${euros(booking.commission)}</dd></div>
+  <div><dt>Ritenuta (21%)</dt><dd>${euros(booking.withholding)}</dd></div>
+  <div><dt>Costi di transazione (1,5%)</dt><dd>${euros(booking.transaction)}</dd></div>
+  <div><dt>IVA su commissione e transazione (22%)</dt><dd>${euros(booking.vat)}</dd></div>
+  <div><dt>Netto previsto</dt><dd>${euros(booking.net)}</dd></div>` : ''}
+  ${!airbnb && !booking ? '<div><dt>Netto previsto</dt><dd>Da calcolare</dd></div>' : ''}
   ${confirmed ? `<div><dt>Accredito ricevuto${row.paid ? ' · ' + italianDate(row.paid) : ''}</dt><dd>${euros(row.received)}</dd></div>` : ''}
   <div><dt>Tassa di soggiorno</dt><dd>${euros(tax(row))}</dd></div></dl>
   ${row.tax_paid ? `<p class="muted">Versata il ${italianDate(row.tax_paid)}</p>` : `<details><summary>Ospiti soggetti alla tassa${row.guests ? ' · ' + row.guests : ''}</summary>
