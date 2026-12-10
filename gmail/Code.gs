@@ -31,7 +31,7 @@ function attivaDueControlli() {
 function scan_(write) {
   const forwarder = PropertiesService.getScriptProperties().getProperty('FORWARDER_EMAIL')?.trim().toLowerCase();
   if (!forwarder) throw new Error('Imposta FORWARDER_EMAIL nelle proprietà dello script.');
-  const counts = {airbnb_confirmation:0, booking_request:0, booking_confirmation:0, daVerificare:0, erroriInvio:0};
+  const counts = {airbnb_confirmation:0, booking_request:0, booking_confirmation:0, daVerificare:0, erroriDecodifica:0, mittenteNonRiconosciuto:0, erroriInvio:0};
   let pageToken;
   do {
     const page = Gmail.Users.Messages.list('me', {
@@ -41,10 +41,16 @@ function scan_(write) {
       const message = Gmail.Users.Messages.get('me', item.id, {format:'raw'});
       let records;
       try {
-        records = parse_(decode_(message.raw), item.id, forwarder);
+        const raw = decode_(message.raw);
+        const sender = address_(entity_(raw).headers.from);
+        if (![forwarder, 'automated@airbnb.com', 'noreply@booking.com'].includes(sender)) {
+          counts.mittenteNonRiconosciuto++;
+        }
+        records = parse_(raw, item.id, forwarder);
       } catch (error) {
         if (!(error instanceof MailDecodeError)) throw error;
         counts.daVerificare++;
+        counts.erroriDecodifica++;
         continue;
       }
       if (!records.length) counts.daVerificare++;
@@ -84,7 +90,8 @@ function decode_(raw, web = true, charset = 'UTF-8') {
   }
   const normalized = compact.padEnd(Math.ceil(compact.length / 4) * 4, '=');
   try {
-    const bytes = web ? Utilities.base64DecodeWebSafe(normalized) : Utilities.base64Decode(normalized);
+    const standard = web ? normalized.replace(/-/g,'+').replace(/_/g,'/') : normalized;
+    const bytes = Utilities.base64Decode(standard);
     return Utilities.newBlob(bytes).getDataAsString(charset);
   } catch (_) {
     throw new MailDecodeError('Contenuto Gmail non decodificabile.');
@@ -214,7 +221,7 @@ function cents_(value) {
 
 function record_(headers, body, source) {
   const sender = address_(headers.from);
-  const subject = (headers.subject || '').replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=/gi,
+  const subject = (headers.subject || '').replace(/(\?=)\s+(?==\?)/g, '$1').replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=/gi,
     (_word, charset, encoding, content) => encoding.toLowerCase() === 'b'
       ? decode_(content, false, charset)
       : decodedBody_({headers:{'content-type': 'text/plain; charset=' + charset,
