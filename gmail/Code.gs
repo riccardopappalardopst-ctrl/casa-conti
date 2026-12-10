@@ -17,6 +17,12 @@ function importaPrenotazioni() {
   try { scan_(true); } finally { lock.releaseLock(); }
 }
 
+function recuperaCompensiAirbnb() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(1000)) return;
+  try { scan_(true, true); } finally { lock.releaseLock(); }
+}
+
 function attivaDueControlli() {
   verificaCollegamento();
   for (const trigger of ScriptApp.getProjectTriggers()) {
@@ -28,14 +34,16 @@ function attivaDueControlli() {
   }
 }
 
-function scan_(write) {
+function scan_(write, enrichAirbnb = false) {
   const forwarder = PropertiesService.getScriptProperties().getProperty('FORWARDER_EMAIL')?.trim().toLowerCase();
   if (!forwarder) throw new Error('Imposta FORWARDER_EMAIL nelle proprietà dello script.');
   const counts = {airbnb_confirmation:0, booking_request:0, booking_confirmation:0, daVerificare:0, erroriDecodifica:0, mittenteNonRiconosciuto:0, erroriInvio:0};
   let pageToken;
   do {
     const page = Gmail.Users.Messages.list('me', {
-      q:'newer_than:7d -in:spam -in:trash ' + SUBJECTS, maxResults:100, pageToken,
+      q:enrichAirbnb ? 'newer_than:90d -in:spam -in:trash subject:"Prenotazione confermata"'
+        : 'newer_than:7d -in:spam -in:trash ' + SUBJECTS,
+      maxResults:100, pageToken,
     });
     for (const item of page.messages || []) {
       const rawMessage = fetchRaw_(item.id);
@@ -56,8 +64,9 @@ function scan_(write) {
       }
       if (!records.length) counts.daVerificare++;
       for (const record of records) {
+        if (enrichAirbnb && (record.kind !== 'airbnb_confirmation' || record.amount_cents == null && record.room_cents == null)) continue;
         try {
-          if (write) deliver_(record);
+          if (write) deliver_(enrichAirbnb ? {...record, enrich_only:true} : record);
           counts[record.kind]++;
         } catch (error) {
           counts.erroriInvio++;

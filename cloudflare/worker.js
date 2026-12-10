@@ -165,8 +165,10 @@ async function importNotice(request, env) {
   const seen = await db.prepare('SELECT 1 FROM imports WHERE source=?').bind(source).first();
   if (seen && !airbnb) return new Response(null, {status:204});
   const code = kind === 'booking_request' ? optional(text, 'code') : text(data, 'code');
+  if (data.enrich_only === true && !airbnb) fail(400, 'Aggiornamento disponibile solo per Airbnb.');
+  const enrichOnly = data.enrich_only === true;
   let home = optional(integer, 'home', 1);
-  if (seen && home === null) {
+  if ((seen || enrichOnly) && home === null) {
     home = (await db.prepare("SELECT home FROM stays WHERE platform='Airbnb' AND code=?").bind(code).first())?.home;
     if (home == null) return new Response(null, {status:204});
   }
@@ -205,6 +207,10 @@ async function importNotice(request, env) {
       ON CONFLICT(platform,code) DO NOTHING`)
       .bind(home, airbnb ? 'Airbnb' : 'Booking.com', airbnb ? 'confirmed' : 'pending',
         code, start, end, guests, room, fee, expected, source);
+  }
+  if (enrichOnly) {
+    if (updates.length) await db.batch(updates);
+    return new Response(null, {status:204});
   }
   await db.batch([...updates, insert, db.prepare('INSERT OR IGNORE INTO imports(source) VALUES (?)').bind(source)]);
   return new Response(null, {status:204});
