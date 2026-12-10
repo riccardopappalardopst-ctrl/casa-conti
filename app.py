@@ -154,6 +154,12 @@ def expense():
                    (number(data,'home',1), day(data,'day'), category, number(data,'amount',1)))
     return '', 204
 
+@app.post('/api/expenses/<int:expense_id>/remove')
+def remove_expense(expense_id):
+    with database() as db:
+        db.execute('DELETE FROM expenses WHERE id=?', (expense_id,))
+    return '', 204
+
 @app.post('/api/stays/<int:stay>/<action>')
 def update(stay, action):
     data = payload()

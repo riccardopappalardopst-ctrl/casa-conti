@@ -87,7 +87,8 @@ function render() {
   $('stays').innerHTML = state.stays.filter(selected).map(stayCard).join('') ||
     '<p class="muted">Le prenotazioni importate appariranno qui.</p>';
   $('expenses').innerHTML = expenses.map(row =>
-    `<div class="expense-line"><span>${html(row.category)} <small>${italianDate(row.day)}</small></span><strong>${euros(row.amount)}</strong></div>`
+    `<div class="expense-line"><span>${html(row.category)} <small>${italianDate(row.day)}</small></span><strong>${euros(row.amount)}</strong>
+    <form data-expense="${row.id}"><button class="outline" type="submit">Rimuovi</button></form></div>`
   ).join('') || '<p class="muted">Nessuna spesa nel periodo.</p>';
   $('confirmations').innerHTML = state.confirmations.filter(notice => !home || !notice.home || notice.home === home)
     .map(notice => {
@@ -198,7 +199,10 @@ document.addEventListener('submit', async event => {
       showWorkspace();
       return;
     }
-    if (form.id === 'expense') {
+    if (form.dataset.expense) {
+      if (!window.confirm('Rimuovere questa spesa?')) return;
+      await api(`expenses/${form.dataset.expense}/remove`, {});
+    } else if (form.id === 'expense') {
       await api('expenses', {...data, home:Number(data.home), amount:cents(data.amount)});
       form.elements.amount.value = '';
     } else if (form.id === 'new-home') {

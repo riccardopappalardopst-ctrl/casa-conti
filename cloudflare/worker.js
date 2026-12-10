@@ -163,7 +163,23 @@ async function importNotice(request, env) {
   const confirmation = kind === 'booking_confirmation';
   const airbnb = kind === 'airbnb_confirmation';
   const seen = await db.prepare('SELECT 1 FROM imports WHERE source=?').bind(source).first();
-  if (seen && !airbnb) return new Response(null, {status:204});
+  if (seen && !airbnb) {
+    if (kind === 'booking_request' && data.guests != null) {
+      const guests = integer(data, 'guests', 1, 1000);
+      const home = optional(integer, 'home', 1);
+      const total = optional(integer, 'amount_cents');
+      if (total !== null) {
+        const {results} = await db.prepare(`SELECT id FROM stays WHERE platform='Booking.com'
+          AND start=? AND end=? AND expected=? AND (? IS NULL OR home=?) LIMIT 2`)
+          .bind(date(data, 'start'), date(data, 'end'), total, home, home).all();
+        if (results.length === 1) {
+          await db.prepare('UPDATE stays SET guests=? WHERE id=? AND guests IS NULL AND tax_paid IS NULL')
+            .bind(guests, results[0].id).run();
+        }
+      }
+    }
+    return new Response(null, {status:204});
+  }
   const code = kind === 'booking_request' ? optional(text, 'code') : text(data, 'code');
   if (data.enrich_only === true && !airbnb) fail(400, 'Aggiornamento disponibile solo per Airbnb.');
   const enrichOnly = data.enrich_only === true;
@@ -188,6 +204,11 @@ async function importNotice(request, env) {
       ON CONFLICT(code) DO NOTHING`).bind(code, home, start, end, source);
   } else {
     const guests = optional(integer, 'guests', 1, 1000);
+    if (airbnb && guests !== null) {
+      updates.push(db.prepare(`UPDATE stays SET guests=? WHERE platform='Airbnb' AND code=?
+        AND home=? AND start=? AND end=? AND guests IS NULL AND tax_paid IS NULL`)
+        .bind(guests, code, home, start, end));
+    }
     const room = airbnb ? optional(integer, 'room_cents') : null;
     const fee = optional(integer, 'fee_cents');
     const amount = optional(integer, 'amount_cents');
@@ -228,6 +249,11 @@ async function api(request, url, env) {
   if (url.pathname === '/api/logout') {
     await db.prepare('DELETE FROM sessions WHERE token_hash=?').bind(sessionHash).run();
     return new Response(null, {status:204, headers:{'Set-Cookie':cookie('__Host-casa-session', '', 0)}});
+  }
+  const expenseRemoval = /^\/api\/expenses\/(\d+)\/remove$/.exec(url.pathname);
+  if (expenseRemoval) {
+    await db.prepare('DELETE FROM expenses WHERE id=?').bind(Number(expenseRemoval[1])).run();
+    return new Response(null, {status:204});
   }
   if (url.pathname === '/api/homes') {
     await db.prepare('INSERT INTO homes(name) VALUES (?)').bind(text(data, 'name')).run();

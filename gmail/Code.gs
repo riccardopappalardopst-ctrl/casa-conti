@@ -64,7 +64,7 @@ function scan_(write, enrichAirbnb = false) {
       }
       if (!records.length) counts.daVerificare++;
       for (const record of records) {
-        if (enrichAirbnb && (record.kind !== 'airbnb_confirmation' || record.amount_cents == null && record.room_cents == null)) continue;
+        if (enrichAirbnb && (record.kind !== 'airbnb_confirmation' || record.amount_cents == null && record.room_cents == null && record.guests == null)) continue;
         try {
           if (write) deliver_(enrichAirbnb ? {...record, enrich_only:true} : record);
           counts[record.kind]++;
@@ -263,6 +263,18 @@ function cents_(value) {
   return cents <= 100000000 ? cents : null;
 }
 
+function guests_(body, airbnb) {
+  const count = line => {
+    const total = /^(\d+)\s+(?:ospit[ei]|person[ae])$/i.exec(line);
+    if (total) return Number(total[1]);
+    const groups = /^(\d+)\s+adult[oi](?:(?:\s*(?:,|e|\+)\s*|\s+)(\d+)\s+bambin[oi])?(?:(?:\s*(?:,|e|\+)\s*|\s+)(\d+)\s+neonat[oi])?$/i.exec(line);
+    return groups ? groups.slice(1).reduce((sum, value) => sum + Number(value || 0), 0) : null;
+  };
+  if (airbnb) return count(field_(body, /^(?:ospiti|numero di ospiti)$/i));
+  const counts = new Set(body.split(/\r?\n/).map(line => count(line.trim())).filter(value => value !== null));
+  return counts.size === 1 ? [...counts][0] : null;
+}
+
 function record_(headers, body, source) {
   const sender = address_(headers.from);
   const subject = (headers.subject || '').replace(/(\?=)\s+(?==\?)/g, '$1').replace(/=\?([^?]+)\?([bq])\?([^?]*)\?=/gi,
@@ -300,8 +312,10 @@ function record_(headers, body, source) {
   const feeLine = field_(body, air
     ? /^(?:commissione host IVA inclusa|costi del servizio dell['’]host \(\d+(?:[,.]\d+)?% \+ IVA\))$/i
     : /^commissione Booking\.com IVA inclusa$/i);
+  const guests = guests_(body, air);
   const fee = cents_(air ? feeLine.replace(/^[-−]\s*/, '') : feeLine);
   return {kind:air ? 'airbnb_confirmation' : 'booking_request', source, start, end,
     ...(code ? {code} : {}), ...(amount !== null ? {amount_cents:amount} : {}),
+    ...(guests > 0 && guests <= 1000 ? {guests} : {}),
     ...(room !== null ? {room_cents:room} : {}), ...(fee !== null ? {fee_cents:fee} : {})};
 }
