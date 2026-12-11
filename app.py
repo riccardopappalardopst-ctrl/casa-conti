@@ -147,8 +147,11 @@ def new_home():
 def expense():
     data = payload()
     category = string(data, 'category')
-    if category not in ('Pulizie','Bollette','Lavanderia','Commissioni','Altro'):
+    if category not in ('Pulizie', 'Bollette', 'Bollette Luce', 'Bollette Gas', 'Bollette Acqua',
+                        'TARI', 'Lavanderia', 'Commissioni', 'Altro'):
         abort(400, 'Categoria non valida.')
+    if category == 'Altro' and data.get('description') is not None:
+        category = 'Altro · ' + string(data, 'description')
     with database() as db:
         db.execute('INSERT INTO expenses(home,day,category,amount) VALUES(?,?,?,?)',
                    (number(data,'home',1), day(data,'day'), category, number(data,'amount',1)))

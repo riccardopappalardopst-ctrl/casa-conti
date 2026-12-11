@@ -104,7 +104,9 @@ function renderBookings() {
   const results = stays.filter(matchesCode);
   $('stays').innerHTML = ['Airbnb', 'Booking.com', 'Diretta'].map(channel => {
     const group = results.filter(row => row.platform === channel);
-    return group.length ? `<section class="reservation-group"><h3>${channel}</h3>${group.map(stayCard).join('')}</section>` : '';
+    if (!group.length) return '';
+    return `<section class="reservation-group"><h3>${channel}</h3>
+      ${channel === 'Diretta' ? group.map(stayCard).join('') : staysByMonth(group)}</section>`;
   }).join('') || `<p class="muted">${query ? 'Nessuna prenotazione con questo codice.' : 'Nessuna prenotazione.'}</p>`;
   $('confirmations').innerHTML = state.confirmations.filter(notice => (!home || !notice.home || notice.home === home) && matchesCode(notice))
     .map(notice => {
@@ -115,6 +117,25 @@ function renderBookings() {
           <button class="outline">Abbina · ${html(homeName(row.home))} · ${italianDate(row.start)}–${italianDate(row.end)}</button>
         </form>`).join('') || '<p class="muted">Nessuna richiesta compatibile.</p>'}</article>`;
     }).join('') || `<p class="muted">${query ? 'Nessuna conferma da abbinare con questo codice.' : 'Nessuna conferma in attesa.'}</p>`;
+}
+
+const monthName = new Intl.DateTimeFormat('it-IT', {month:'long', timeZone:'UTC'});
+
+function staysByMonth(stays) {
+  const years = new Map();
+  for (const stay of stays) {
+    const year = stay.start.slice(0, 4);
+    const month = stay.start.slice(0, 7);
+    if (!years.has(year)) years.set(year, new Map());
+    const months = years.get(year);
+    if (!months.has(month)) months.set(month, []);
+    months.get(month).push(stay);
+  }
+  return [...years.entries()].sort(([a],[b]) => b.localeCompare(a)).map(([year, months]) =>
+    `<section class="reservation-year"><h4>${year}</h4>
+    ${[...months.entries()].sort(([a],[b]) => b.localeCompare(a)).map(([month, rows]) =>
+      `<section class="reservation-month"><h5>${monthName.format(new Date(month + '-01T00:00:00Z'))}</h5>
+      ${rows.map(stayCard).join('')}</section>`).join('')}</section>`).join('');
 }
 
 function homeName(id) {
@@ -213,6 +234,14 @@ function updateManualFields() {
 manualStay.elements.platform.addEventListener('change', updateManualFields);
 updateManualFields();
 
+const expenseForm = $('expense');
+expenseForm.elements.category.addEventListener('change', () => {
+  const other = expenseForm.elements.category.value === 'Altro';
+  $('expense-description').hidden = !other;
+  expenseForm.elements.description.disabled = !other;
+  expenseForm.elements.description.required = other;
+});
+
 document.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target;
@@ -239,6 +268,7 @@ document.addEventListener('submit', async event => {
     } else if (form.id === 'expense') {
       await api('expenses', {...data, home:Number(data.home), amount:cents(data.amount)});
       form.elements.amount.value = '';
+      form.elements.description.value = '';
     } else if (form.id === 'manual-stay') {
       await api('stays', {
         home:Number(data.home), platform:data.platform, start:data.start, end:data.end,

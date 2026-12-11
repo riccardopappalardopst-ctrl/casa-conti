@@ -57,3 +57,7 @@ details form,.entry>form{margin-top:8px}
 .reservation-group + .reservation-group{margin-top:20px}
 .reservation-group h3{margin:0 0 6px}
 .entry-head h4{margin:0;font-size:1rem}
+
+.reservation-year h4,.reservation-month h5{margin:8px 0 4px}
+.reservation-month h5{color:var(--muted);font-size:.875rem;text-transform:capitalize}
+.reservation-year + .reservation-year{margin-top:16px}
