@@ -95,6 +95,9 @@ function render() {
   ).join('') || '<p class="muted">Nessuna spesa nel periodo.</p>';
 }
 
+let bookingSearchActive = false;
+const openedBookingGroups = new Set();
+
 function renderBookings() {
   const home = Number($('home').value);
   const query = $('booking-search').value.trim().toLowerCase();
@@ -102,11 +105,22 @@ function renderBookings() {
   const selected = row => !home || row.home === home;
   const stays = state.stays.filter(selected);
   const results = stays.filter(matchesCode);
+  if (!bookingSearchActive) {
+    for (const group of $('stays').querySelectorAll('details[data-group]')) {
+      if (group.open) openedBookingGroups.add(group.dataset.group);
+      else openedBookingGroups.delete(group.dataset.group);
+    }
+  }
+  bookingSearchActive = Boolean(query);
+  const open = group => query || openedBookingGroups.has(group) ? ' open' : '';
   $('stays').innerHTML = ['Airbnb', 'Booking.com', 'Diretta'].map(channel => {
     const group = results.filter(row => row.platform === channel);
     if (!group.length) return '';
-    return `<section class="reservation-group"><h3>${channel}</h3>
-      ${channel === 'Diretta' ? group.map(stayCard).join('') : staysByMonth(group)}</section>`;
+    if (channel === 'Diretta') {
+      return `<section class="reservation-group"><h3>Diretta</h3>${group.map(stayCard).join('')}</section>`;
+    }
+    return `<details class="reservation-group" data-group="${channel}"${open(channel)}>
+      <summary>${channel}</summary>${staysByMonth(group, channel, open)}</details>`;
   }).join('') || `<p class="muted">${query ? 'Nessuna prenotazione con questo codice.' : 'Nessuna prenotazione.'}</p>`;
   $('confirmations').innerHTML = state.confirmations.filter(notice => (!home || !notice.home || notice.home === home) && matchesCode(notice))
     .map(notice => {
@@ -121,7 +135,7 @@ function renderBookings() {
 
 const monthName = new Intl.DateTimeFormat('it-IT', {month:'long', timeZone:'UTC'});
 
-function staysByMonth(stays) {
+function staysByMonth(stays, channel, open) {
   const years = new Map();
   for (const stay of stays) {
     const year = stay.start.slice(0, 4);
@@ -132,10 +146,12 @@ function staysByMonth(stays) {
     months.get(month).push(stay);
   }
   return [...years.entries()].sort(([a],[b]) => b.localeCompare(a)).map(([year, months]) =>
-    `<section class="reservation-year"><h4>${year}</h4>
-    ${[...months.entries()].sort(([a],[b]) => b.localeCompare(a)).map(([month, rows]) =>
-      `<section class="reservation-month"><h5>${monthName.format(new Date(month + '-01T00:00:00Z'))}</h5>
-      ${rows.map(stayCard).join('')}</section>`).join('')}</section>`).join('');
+    `<details class="reservation-year" data-group="${channel}-${year}"${open(channel + '-' + year)}>
+      <summary>${year}</summary>
+      ${[...months.entries()].sort(([a],[b]) => b.localeCompare(a)).map(([month, rows]) =>
+        `<details class="reservation-month" data-group="${channel}-${month}"${open(channel + '-' + month)}>
+          <summary>${monthName.format(new Date(month + '-01T00:00:00Z'))}</summary>
+          ${rows.map(stayCard).join('')}</details>`).join('')}</details>`).join('');
 }
 
 function homeName(id) {
