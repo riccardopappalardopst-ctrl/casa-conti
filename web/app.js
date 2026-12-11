@@ -126,8 +126,13 @@ function stayCard(row) {
   const booking = isBooking ? bookingCosts(row.expected) : null;
   return `<article class="entry">
   <div class="entry-head"><div><h3>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h3>
-  <p class="muted">${html(homeName(row.home))} · ${italianDate(row.start)} – ${italianDate(row.end)}</p></div>
+  </div>
   <span class="badge">${confirmed ? 'Confermata' : 'Richiesta'}</span></div>
+  <details><summary>Dettagli prenotazione</summary>
+  <p class="muted">${html(homeName(row.home))} · ${italianDate(row.start)} – ${italianDate(row.end)}</p>
+  ${row.tax_paid ? `<p class="muted">Tassa versata il ${italianDate(row.tax_paid)}</p>` : `<form data-action="guests" data-stay="${row.id}"><label>Ospiti soggetti alla tassa<input type="number" min="1" max="1000" name="guests" value="${row.guests ?? ''}" required></label><button>Salva ospiti</button></form>`}
+  </details>
+  <details><summary>Dettaglio prezzi</summary>
   <dl>${airbnb ? `<div><dt>Costo stanza</dt><dd>${euros(row.room)}</dd></div>
   <div><dt>Commissione host IVA inclusa</dt><dd>${euros(row.fee)}</dd></div>
   <div><dt>Ritenuta (21%)</dt><dd>${euros(row.room === null ? null : Math.floor((row.room * 21 + 50) / 100))}</dd></div>` : ''}
@@ -141,15 +146,14 @@ function stayCard(row) {
   ${isBooking && !booking ? '<div><dt>Netto previsto</dt><dd>Da calcolare</dd></div>' : ''}
   ${confirmed ? `<div><dt>Accredito ricevuto${row.paid ? ' · ' + italianDate(row.paid) : ''}</dt><dd>${euros(row.received)}</dd></div>` : ''}
   <div><dt>Tassa di soggiorno</dt><dd>${euros(tax(row))}</dd></div></dl>
-  ${row.tax_paid ? `<p class="muted">Versata il ${italianDate(row.tax_paid)}</p>` : `<details><summary>Ospiti soggetti alla tassa${row.guests ? ' · ' + row.guests : ''}</summary>
-    <form data-action="guests" data-stay="${row.id}"><label>Persone<input type="number" min="1" max="1000" name="guests" value="${row.guests ?? ''}" required></label><button>Salva ospiti</button></form>
-  </details>`}
+  </details>
   ${confirmed ? `<details><summary>${row.paid ? 'Aggiorna accredito' : 'Conferma accredito'}</summary>
     <form data-action="payout" data-stay="${row.id}"><div class="pair"><label>Data<input type="date" name="paid" value="${row.paid || today}" required></label>
     <label>Importo in euro<input name="received" inputmode="decimal" value="${row.received == null ? '' : (row.received / 100).toFixed(2).replace('.', ',')}" required></label></div><button>Salva accredito</button></form>
   </details>` : ''}
   ${confirmed && !airbnb && row.guests && !row.tax_paid ? `<details><summary>Registra versamento</summary>
     <form data-action="tax" data-stay="${row.id}"><label>Data di versamento<input type="date" name="day" value="${today}" required></label><button>Segna come versata</button></form></details>` : ''}
+  <form data-action="remove" data-stay="${row.id}"><button type="submit" class="outline danger">Cancella prenotazione</button></form>
   </article>`;
 }
 
@@ -236,6 +240,9 @@ document.addEventListener('submit', async event => {
       form.reset();
     } else {
       const {action, stay, confirmation} = form.dataset;
+      if (action === 'remove' && !window.confirm(
+        'Cancellare questa prenotazione e gli eventuali accrediti o versamenti associati?'
+      )) return;
       if (action === 'match') data.confirmation = Number(confirmation);
       if (action === 'guests') data.guests = Number(data.guests);
       if (action === 'payout') data.received = cents(data.received);

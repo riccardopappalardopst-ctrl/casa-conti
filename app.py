@@ -192,6 +192,10 @@ def update(stay, action):
     db = database()
     with db:
         db.execute('BEGIN IMMEDIATE')
+        if action == 'remove':
+            db.execute('DELETE FROM confirmations WHERE stay=?', (stay,))
+            db.execute('DELETE FROM stays WHERE id=?', (stay,))
+            return '', 204
         row = db.execute('SELECT * FROM stays WHERE id=?', (stay,)).fetchone()
         if row is None:
             abort(404, 'Prenotazione inesistente.')

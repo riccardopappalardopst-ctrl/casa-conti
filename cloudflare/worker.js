@@ -57,7 +57,7 @@ async function finishLogin(request, url, env) {
   if (!profile.ok) fail(502, 'Impossibile verificare l’account Google.');
   const account = await profile.json();
   if (account.email_verified !== true || account.email?.toLowerCase() !== env.OWNER_EMAIL.trim().toLowerCase()) {
-    fail(403, 'Questo account Google non è autorizzato per Casa Conti.');
+    fail(403, 'Questo account Google non è autorizzato per Gestionale Pappalardo/Mo.');
   }
   const session = token();
   const now = Math.floor(Date.now() / 1000);
@@ -117,6 +117,13 @@ async function state(db) {
   return Response.json({homes:homes.results, stays:stays.results, confirmations:confirmations.results, expenses:expenses.results});
 }
 async function updateStay(db, id, action, data) {
+  if (action === 'remove') {
+    await db.batch([
+      db.prepare('DELETE FROM confirmations WHERE stay=?').bind(id),
+      db.prepare('DELETE FROM stays WHERE id=?').bind(id),
+    ]);
+    return;
+  }
   let result;
   if (action === 'guests') {
     result = await db.prepare('UPDATE stays SET guests=? WHERE id=? AND tax_paid IS NULL')
@@ -280,7 +287,7 @@ async function api(request, url, env) {
     await db.prepare('INSERT INTO expenses(home,day,category,amount) VALUES (?,?,?,?)')
       .bind(integer(data, 'home', 1), date(data, 'day'), category, integer(data, 'amount', 1)).run();
   } else {
-    const match = /^\/api\/stays\/(\d+)\/(guests|payout|tax|match)$/.exec(url.pathname);
+    const match = /^\/api\/stays\/(\d+)\/(guests|payout|tax|match|remove)$/.exec(url.pathname);
     if (!match) fail(404, 'Operazione inesistente.');
     await updateStay(db, Number(match[1]), match[2], data);
   }
@@ -296,7 +303,10 @@ async function route(request, env) {
   if (url.pathname.startsWith('/api/')) return api(request, url, env);
   if (request.method === 'GET' && Object.hasOwn(assets, url.pathname)) {
     const [contentType, content] = assets[url.pathname];
-    return new Response(content, {headers:{
+    const body = contentType === 'image/png'
+      ? Uint8Array.from(atob(content), character => character.charCodeAt(0))
+      : content;
+    return new Response(body, {headers:{
       'Content-Type':contentType,
       'Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     }});
