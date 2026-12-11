@@ -88,21 +88,33 @@ function render() {
     <div><dt>Airbnb gestita dal portale nel periodo</dt><dd>${euros(airTax)}</dd></div></dl>
     <p class="muted">1,50 € per persona a notte. Il saldo da versare include tutti i periodi.</p>
     ${missing ? `<p class="muted">Ospiti da indicare per ${missing} soggiorni con tassa da gestire.</p>` : ''}`;
-  $('stays').innerHTML = state.stays.filter(selected).map(stayCard).join('') ||
-    '<p class="muted">Le prenotazioni importate appariranno qui.</p>';
+  renderBookings();
   $('expenses').innerHTML = expenses.map(row =>
     `<div class="expense-line"><span>${html(row.category)} <small>${italianDate(row.day)}</small></span><strong>${euros(row.amount)}</strong>
     <form data-expense="${row.id}"><button class="outline" type="submit">Rimuovi</button></form></div>`
   ).join('') || '<p class="muted">Nessuna spesa nel periodo.</p>';
-  $('confirmations').innerHTML = state.confirmations.filter(notice => !home || !notice.home || notice.home === home)
+}
+
+function renderBookings() {
+  const home = Number($('home').value);
+  const query = $('booking-search').value.trim().toLowerCase();
+  const matchesCode = row => !query || (row.code ?? '').toLowerCase().includes(query);
+  const selected = row => !home || row.home === home;
+  const stays = state.stays.filter(selected);
+  const results = stays.filter(matchesCode);
+  $('stays').innerHTML = ['Airbnb', 'Booking.com', 'Diretta'].map(channel => {
+    const group = results.filter(row => row.platform === channel);
+    return group.length ? `<section class="reservation-group"><h3>${channel}</h3>${group.map(stayCard).join('')}</section>` : '';
+  }).join('') || `<p class="muted">${query ? 'Nessuna prenotazione con questo codice.' : 'Nessuna prenotazione.'}</p>`;
+  $('confirmations').innerHTML = state.confirmations.filter(notice => (!home || !notice.home || notice.home === home) && matchesCode(notice))
     .map(notice => {
-      const matches = state.stays.filter(row => selected(row) && row.state === 'pending' &&
+      const matches = stays.filter(row => row.state === 'pending' &&
         ['home','start','end'].every(field => notice[field] == null || notice[field] === row[field]));
       return `<article class="entry"><h3>Booking.com · ${html(notice.code)}</h3>
         ${matches.map(row => `<form data-action="match" data-stay="${row.id}" data-confirmation="${notice.id}">
           <button class="outline">Abbina · ${html(homeName(row.home))} · ${italianDate(row.start)}–${italianDate(row.end)}</button>
         </form>`).join('') || '<p class="muted">Nessuna richiesta compatibile.</p>'}</article>`;
-    }).join('') || '<p class="muted">Nessuna conferma in attesa.</p>';
+    }).join('') || `<p class="muted">${query ? 'Nessuna conferma da abbinare con questo codice.' : 'Nessuna conferma in attesa.'}</p>`;
 }
 
 function homeName(id) {
@@ -125,7 +137,7 @@ function stayCard(row) {
   const isBooking = row.platform === 'Booking.com';
   const booking = isBooking ? bookingCosts(row.expected) : null;
   return `<article class="entry">
-  <div class="entry-head"><div><h3>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h3>
+  <div class="entry-head"><div><h4>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h4>
   </div>
   <span class="badge">${confirmed ? 'Confermata' : 'Richiesta'}</span></div>
   <details><summary>Dettagli prenotazione</summary>
@@ -177,6 +189,7 @@ if (workerMode || (location.hostname.endsWith('.github.io') && !apiBase)) {
 } else if (location.hostname.endsWith('.preview.chatgpt.site')) {
   $('login-note').textContent = 'Chiave per l’anteprima dimostrativa: prova-casa-mo';
 }
+$('booking-search').addEventListener('input', renderBookings);
 for (const id of ['home','period','month','year']) $(id).addEventListener('change', render);
 $('logout').addEventListener('click', async () => {
   try {

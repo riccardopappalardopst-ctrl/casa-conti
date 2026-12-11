@@ -52,3 +52,8 @@ details form,.entry>form{margin-top:8px}
 .manual-stay{margin:0 0 16px}
 
 .danger{color:#973626;background:#fff;border-color:#e4c7c0}
+
+.reservation-search{margin:0 0 16px}
+.reservation-group + .reservation-group{margin-top:20px}
+.reservation-group h3{margin:0 0 6px}
+.entry-head h4{margin:0;font-size:1rem}
