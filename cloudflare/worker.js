@@ -283,7 +283,7 @@ async function api(request, url, env) {
       .bind(integer(data, 'home', 1), platform, code, start, end, guests, room, fee, expected).run();
   } else if (url.pathname === '/api/expenses') {
     let category = text(data, 'category');
-    if (!['Pulizie','Bollette','Bollette Luce','Bollette Gas','Bollette Acqua','TARI','Lavanderia','Commissioni','Altro'].includes(category)) {
+    if (!['Pulizie','Bollette','Bollette Luce','Bollette Gas','Bollette Acqua','TARI', 'Internet','Lavanderia','Commissioni','Altro'].includes(category)) {
       fail(400, 'Categoria non valida.');
     }
     if (category === 'Altro' && data.description != null) {

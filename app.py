@@ -148,7 +148,7 @@ def expense():
     data = payload()
     category = string(data, 'category')
     if category not in ('Pulizie', 'Bollette', 'Bollette Luce', 'Bollette Gas', 'Bollette Acqua',
-                        'TARI', 'Lavanderia', 'Commissioni', 'Altro'):
+                        'TARI', 'Internet', 'Lavanderia', 'Commissioni', 'Altro'):
         abort(400, 'Categoria non valida.')
     if category == 'Altro' and data.get('description') is not None:
         category = 'Altro · ' + string(data, 'description')
