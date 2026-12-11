@@ -116,11 +116,9 @@ function renderBookings() {
   $('stays').innerHTML = ['Airbnb', 'Booking.com', 'Diretta'].map(channel => {
     const group = results.filter(row => row.platform === channel);
     if (!group.length) return '';
-    if (channel === 'Diretta') {
-      return `<section class="reservation-group"><h3>Diretta</h3>${group.map(stayCard).join('')}</section>`;
-    }
+    const bookings = channel === 'Diretta' ? group.map(stayCard).join('') : staysByMonth(group, channel, open);
     return `<details class="reservation-group" data-group="${channel}"${open(channel)}>
-      <summary>${channel}</summary>${staysByMonth(group, channel, open)}</details>`;
+      <summary>${channel}</summary>${bookings}</details>`;
   }).join('') || `<p class="muted">${query ? 'Nessuna prenotazione con questo codice.' : 'Nessuna prenotazione.'}</p>`;
   $('confirmations').innerHTML = state.confirmations.filter(notice => (!home || !notice.home || notice.home === home) && matchesCode(notice))
     .map(notice => {
