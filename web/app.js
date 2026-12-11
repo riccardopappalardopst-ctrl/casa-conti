@@ -89,10 +89,36 @@ function render() {
     <p class="muted">1,50 € per persona a notte. Il saldo da versare include tutti i periodi.</p>
     ${missing ? `<p class="muted">Ospiti da indicare per ${missing} soggiorni con tassa da gestire.</p>` : ''}`;
   renderBookings();
-  $('expenses').innerHTML = expenses.map(row =>
-    `<div class="expense-line"><span>${html(row.category)} <small>${italianDate(row.day)}</small></span><strong>${euros(row.amount)}</strong>
-    <form data-expense="${row.id}"><button class="outline" type="submit">Rimuovi</button></form></div>`
-  ).join('') || '<p class="muted">Nessuna spesa nel periodo.</p>';
+  renderExpenses(state.expenses.filter(selected));
+}
+
+const openedExpenseGroups = new Set();
+
+function renderExpenses(expenses) {
+  const panel = $('expenses');
+  for (const group of panel.querySelectorAll('details[data-group]')) {
+    if (group.open) openedExpenseGroups.add(group.dataset.group);
+    else openedExpenseGroups.delete(group.dataset.group);
+  }
+  const categories = new Map();
+  for (const expense of expenses) {
+    const category = expense.category.startsWith('Altro · ') ? 'Altro' : expense.category;
+    if (!categories.has(category)) categories.set(category, []);
+    categories.get(category).push(expense);
+  }
+  const open = group => openedExpenseGroups.has(group) ? ' open' : '';
+  panel.innerHTML = [...categories.entries()].sort(([a],[b]) => a.localeCompare(b, 'it'))
+    .map(([category, rows]) => `<details class="reservation-group" data-group="${html(category)}"${open(category)}>
+      <summary>${html(category)}</summary>
+      ${datedGroups(rows, category, open, 'day', expenseLine)}</details>`).join('')
+    || '<p class="muted">Nessuna spesa registrata.</p>';
+}
+
+function expenseLine(row) {
+  const description = row.category.startsWith('Altro · ') ? row.category.slice('Altro · '.length) : '';
+  return `<div class="expense-line"><span>${description ? html(description) + ' · ' : ''}${italianDate(row.day)}</span>
+    <strong>${euros(row.amount)}</strong>
+    <form data-expense="${row.id}"><button class="outline" type="submit">Rimuovi</button></form></div>`;
 }
 
 let bookingSearchActive = false;
@@ -116,7 +142,7 @@ function renderBookings() {
   $('stays').innerHTML = ['Airbnb', 'Booking.com', 'Diretta'].map(channel => {
     const group = results.filter(row => row.platform === channel);
     if (!group.length) return '';
-    const bookings = channel === 'Diretta' ? group.map(stayCard).join('') : staysByMonth(group, channel, open);
+    const bookings = channel === 'Diretta' ? group.map(stayCard).join('') : datedGroups(group, channel, open, 'start', stayCard);
     return `<details class="reservation-group" data-group="${channel}"${open(channel)}>
       <summary>${channel}</summary>${bookings}</details>`;
   }).join('') || `<p class="muted">${query ? 'Nessuna prenotazione con questo codice.' : 'Nessuna prenotazione.'}</p>`;
@@ -133,23 +159,23 @@ function renderBookings() {
 
 const monthName = new Intl.DateTimeFormat('it-IT', {month:'long', timeZone:'UTC'});
 
-function staysByMonth(stays, channel, open) {
+function datedGroups(items, group, open, dateField, renderItem) {
   const years = new Map();
-  for (const stay of stays) {
-    const year = stay.start.slice(0, 4);
-    const month = stay.start.slice(0, 7);
+  for (const item of items) {
+    const year = item[dateField].slice(0, 4);
+    const month = item[dateField].slice(0, 7);
     if (!years.has(year)) years.set(year, new Map());
     const months = years.get(year);
     if (!months.has(month)) months.set(month, []);
-    months.get(month).push(stay);
+    months.get(month).push(item);
   }
   return [...years.entries()].sort(([a],[b]) => b.localeCompare(a)).map(([year, months]) =>
-    `<details class="reservation-year" data-group="${channel}-${year}"${open(channel + '-' + year)}>
+    `<details class="reservation-year" data-group="${html(group)}-${year}"${open(group + '-' + year)}>
       <summary>${year}</summary>
       ${[...months.entries()].sort(([a],[b]) => b.localeCompare(a)).map(([month, rows]) =>
-        `<details class="reservation-month" data-group="${channel}-${month}"${open(channel + '-' + month)}>
+        `<details class="reservation-month" data-group="${html(group)}-${month}"${open(group + '-' + month)}>
           <summary>${monthName.format(new Date(month + '-01T00:00:00Z'))}</summary>
-          ${rows.map(stayCard).join('')}</details>`).join('')}</details>`).join('');
+          ${rows.map(renderItem).join('')}</details>`).join('')}</details>`).join('');
 }
 
 function homeName(id) {
