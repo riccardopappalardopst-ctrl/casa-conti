@@ -25,7 +25,20 @@
 </div></div>
 <div id="metrics" class="metrics"></div>
 <div class="columns"><div>
-<section class="panel"><h2>Prenotazioni</h2><div id="stays"></div></section>
+<section class="panel"><h2>Prenotazioni</h2><details class="manual-stay">
+<summary>Aggiungi prenotazione</summary>
+<form id="manual-stay">
+<div class="pair"><label>Alloggio<select id="stay-home" name="home" required></select></label>
+<label>Canale<select name="platform"><option>Diretta</option><option>Airbnb</option><option>Booking.com</option></select></label></div>
+<div class="pair"><label>Check-in<input name="start" type="date" required></label>
+<label>Check-out<input name="end" type="date" required></label></div>
+<div class="pair"><label>Ospiti soggetti alla tassa<input name="guests" type="number" min="1" max="1000"></label>
+<label>Codice prenotazione<input name="code" maxlength="160"></label></div>
+<div class="pair"><label><span id="manual-amount-label">Importo previsto in euro</span><input name="amount" inputmode="decimal" placeholder="0,00"></label>
+<label id="manual-fee" hidden>Commissione host IVA inclusa in euro<input name="fee" inputmode="decimal" placeholder="0,00" disabled></label></div>
+<button>Salva prenotazione</button>
+</form>
+</details><div id="stays"></div></section>
 <section class="panel"><h2>Spese del periodo</h2><div id="expenses"></div></section>
 </div><aside>
 <section class="panel"><h2>Conferme da abbinare</h2><div id="confirmations"></div></section>

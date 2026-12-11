@@ -48,6 +48,7 @@ async function refresh() {
   const homes = state.homes.map(x => [x.id, x.name]);
   setOptions($('home'), [['', 'Tutti gli alloggi'], ...homes]);
   setOptions($('expense-home'), homes);
+  setOptions($('stay-home'), homes);
   $('homes').textContent = state.homes.map(x => x.name).join(' · ');
   $('demo').hidden = !state.demo;
   render();
@@ -60,7 +61,10 @@ function render() {
   const period = annual ? $('year').value : $('month').value;
   const includes = value => Boolean(period && value?.startsWith(period));
   const home = Number($('home').value);
-  if (home) $('expense-home').value = home;
+  if (home) {
+    $('expense-home').value = home;
+    $('stay-home').value = home;
+  }
   const selected = row => !home || row.home === home;
   const expenses = state.expenses.filter(row => selected(row) && includes(row.day));
   const confirmed = state.stays.filter(row => selected(row) && row.state === 'confirmed');
@@ -68,7 +72,7 @@ function render() {
   const received = confirmed.filter(row => includes(row.paid)).reduce((sum, row) => sum + row.received, 0);
   const spent = expenses.reduce((sum, row) => sum + row.amount, 0);
   const expected = byCheckout.filter(row => row.platform === 'Airbnb' && row.room !== null && row.expected !== null);
-  const openTax = confirmed.filter(row => row.platform === 'Booking.com' && !row.tax_paid);
+  const openTax = confirmed.filter(row => row.platform !== 'Airbnb' && !row.tax_paid);
   const missing = openTax.filter(row => row.guests === null).length;
   const due = openTax.reduce((sum,row) => sum + (tax(row) ?? 0), 0);
   const paidTax = confirmed.filter(row => includes(row.tax_paid)).reduce((sum,row) => sum + (tax(row) ?? 0), 0);
@@ -79,11 +83,11 @@ function render() {
     metric('Accrediti ricevuti', received, 'Per data di accredito') +
     metric('Spese registrate', spent, 'Per data di pagamento') +
     metric('Netto Airbnb calcolato', expected.length ? expected.reduce((sum,row) => sum + row.expected, 0) : null, 'Per data di check-out');
-  $('tax').innerHTML = `<dl><div><dt>Booking.com da versare</dt><dd>${euros(due)}</dd></div>
-    <div><dt>Booking.com versata nel periodo</dt><dd>${euros(paidTax)}</dd></div>
+  $('tax').innerHTML = `<dl><div><dt>Da versare al Comune</dt><dd>${euros(due)}</dd></div>
+    <div><dt>Versata al Comune nel periodo</dt><dd>${euros(paidTax)}</dd></div>
     <div><dt>Airbnb gestita dal portale nel periodo</dt><dd>${euros(airTax)}</dd></div></dl>
-    <p class="muted">1,50 € per persona a notte. Il saldo Booking.com include tutti i periodi.</p>
-    ${missing ? `<p class="muted">Ospiti da indicare per ${missing} soggiorni Booking.com.</p>` : ''}`;
+    <p class="muted">1,50 € per persona a notte. Il saldo da versare include tutti i periodi.</p>
+    ${missing ? `<p class="muted">Ospiti da indicare per ${missing} soggiorni con tassa da gestire.</p>` : ''}`;
   $('stays').innerHTML = state.stays.filter(selected).map(stayCard).join('') ||
     '<p class="muted">Le prenotazioni importate appariranno qui.</p>';
   $('expenses').innerHTML = expenses.map(row =>
@@ -118,7 +122,8 @@ function bookingCosts(total) {
 function stayCard(row) {
   const airbnb = row.platform === 'Airbnb';
   const confirmed = row.state === 'confirmed';
-  const booking = airbnb ? null : bookingCosts(row.expected);
+  const isBooking = row.platform === 'Booking.com';
+  const booking = isBooking ? bookingCosts(row.expected) : null;
   return `<article class="entry">
   <div class="entry-head"><div><h3>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h3>
   <p class="muted">${html(homeName(row.home))} · ${italianDate(row.start)} – ${italianDate(row.end)}</p></div>
@@ -126,14 +131,14 @@ function stayCard(row) {
   <dl>${airbnb ? `<div><dt>Costo stanza</dt><dd>${euros(row.room)}</dd></div>
   <div><dt>Commissione host IVA inclusa</dt><dd>${euros(row.fee)}</dd></div>
   <div><dt>Ritenuta (21%)</dt><dd>${euros(row.room === null ? null : Math.floor((row.room * 21 + 50) / 100))}</dd></div>` : ''}
-  <div><dt>${airbnb ? (row.room === null ? 'Compenso email prima della ritenuta' : 'Netto previsto') : 'Prezzo totale Booking.com'}</dt><dd>${euros(row.expected)}</dd></div>
+  <div><dt>${airbnb ? (row.room === null ? 'Compenso email prima della ritenuta' : 'Netto previsto') : (isBooking ? 'Prezzo totale Booking.com' : 'Importo previsto')}</dt><dd>${euros(row.expected)}</dd></div>
   ${airbnb && (row.room === null || row.expected === null) ? '<div><dt>Netto previsto</dt><dd>Da calcolare</dd></div>' : ''}
   ${booking ? `<div><dt>Commissione Booking.com (15%)</dt><dd>${euros(booking.commission)}</dd></div>
   <div><dt>Ritenuta (21%)</dt><dd>${euros(booking.withholding)}</dd></div>
   <div><dt>Costi di transazione (1,5%)</dt><dd>${euros(booking.transaction)}</dd></div>
   <div><dt>IVA su commissione e transazione (22%)</dt><dd>${euros(booking.vat)}</dd></div>
   <div><dt>Netto previsto</dt><dd>${euros(booking.net)}</dd></div>` : ''}
-  ${!airbnb && !booking ? '<div><dt>Netto previsto</dt><dd>Da calcolare</dd></div>' : ''}
+  ${isBooking && !booking ? '<div><dt>Netto previsto</dt><dd>Da calcolare</dd></div>' : ''}
   ${confirmed ? `<div><dt>Accredito ricevuto${row.paid ? ' · ' + italianDate(row.paid) : ''}</dt><dd>${euros(row.received)}</dd></div>` : ''}
   <div><dt>Tassa di soggiorno</dt><dd>${euros(tax(row))}</dd></div></dl>
   ${row.tax_paid ? `<p class="muted">Versata il ${italianDate(row.tax_paid)}</p>` : `<details><summary>Ospiti soggetti alla tassa${row.guests ? ' · ' + row.guests : ''}</summary>
@@ -179,6 +184,18 @@ $('logout').addEventListener('click', async () => {
   }
 });
 
+const manualStay = $('manual-stay');
+function updateManualFields() {
+  const platform = manualStay.elements.platform.value;
+  const airbnb = platform === 'Airbnb';
+  $('manual-fee').hidden = !airbnb;
+  manualStay.elements.fee.disabled = !airbnb;
+  $('manual-amount-label').textContent = airbnb ? 'Costo stanza in euro' :
+    platform === 'Booking.com' ? 'Prezzo totale in euro' : 'Importo previsto in euro';
+}
+manualStay.elements.platform.addEventListener('change', updateManualFields);
+updateManualFields();
+
 document.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target;
@@ -205,6 +222,15 @@ document.addEventListener('submit', async event => {
     } else if (form.id === 'expense') {
       await api('expenses', {...data, home:Number(data.home), amount:cents(data.amount)});
       form.elements.amount.value = '';
+    } else if (form.id === 'manual-stay') {
+      await api('stays', {
+        home:Number(data.home), platform:data.platform, start:data.start, end:data.end,
+        code:data.code.trim() || null, guests:data.guests ? Number(data.guests) : null,
+        amount:data.amount.trim() ? cents(data.amount) : null,
+        fee:data.fee?.trim() ? cents(data.fee) : null,
+      });
+      form.reset();
+      updateManualFields();
     } else if (form.id === 'new-home') {
       await api('homes', data);
       form.reset();

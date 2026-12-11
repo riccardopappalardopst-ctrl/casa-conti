@@ -111,7 +111,7 @@ async function state(db) {
   const [homes, stays, confirmations, expenses] = await db.batch([
     db.prepare('SELECT * FROM homes ORDER BY name'),
     db.prepare('SELECT * FROM stays ORDER BY start DESC, id DESC'),
-    db.prepare('SELECT * FROM confirmations WHERE stay IS NULL ORDER BY id DESC'),
+    db.prepare("SELECT * FROM confirmations WHERE stay IS NULL AND NOT EXISTS (SELECT 1 FROM stays WHERE platform='Booking.com' AND state='confirmed' AND stays.code=confirmations.code) ORDER BY id DESC"),
     db.prepare('SELECT * FROM expenses ORDER BY day DESC, id DESC'),
   ]);
   return Response.json({homes:homes.results, stays:stays.results, confirmations:confirmations.results, expenses:expenses.results});
@@ -125,7 +125,7 @@ async function updateStay(db, id, action, data) {
     result = await db.prepare("UPDATE stays SET paid=?, received=? WHERE id=? AND state='confirmed'")
       .bind(date(data, 'paid'), integer(data, 'received'), id).run();
   } else if (action === 'tax') {
-    result = await db.prepare("UPDATE stays SET tax_paid=? WHERE id=? AND platform='Booking.com' AND state='confirmed' AND guests>0")
+    result = await db.prepare("UPDATE stays SET tax_paid=? WHERE id=? AND platform IN ('Booking.com','Diretta') AND state='confirmed' AND guests>0")
       .bind(date(data, 'day'), id).run();
   } else {
     const confirmation = integer(data, 'confirmation', 1);
@@ -257,6 +257,23 @@ async function api(request, url, env) {
   }
   if (url.pathname === '/api/homes') {
     await db.prepare('INSERT INTO homes(name) VALUES (?)').bind(text(data, 'name')).run();
+  } else if (url.pathname === '/api/stays') {
+    const platform = text(data, 'platform');
+    if (!['Airbnb', 'Booking.com', 'Diretta'].includes(platform)) fail(400, 'Canale non valido.');
+    const start = date(data, 'start');
+    const end = date(data, 'end');
+    if (end <= start) fail(400, 'Il check-out deve seguire il check-in.');
+    const amount = data.amount == null ? null : integer(data, 'amount');
+    const fee = platform === 'Airbnb' && data.fee != null ? integer(data, 'fee') : null;
+    const room = platform === 'Airbnb' ? amount : null;
+    const expected = platform === 'Airbnb'
+      ? (room === null || fee === null ? null : room - fee - Math.floor((room * 21 + 50) / 100))
+      : amount;
+    const code = data.code == null ? null : text(data, 'code');
+    const guests = data.guests == null ? null : integer(data, 'guests', 1, 1000);
+    await db.prepare(`INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected)
+      VALUES (?,?,'confirmed',?,?,?,?,?,?,?)`)
+      .bind(integer(data, 'home', 1), platform, code, start, end, guests, room, fee, expected).run();
   } else if (url.pathname === '/api/expenses') {
     const category = text(data, 'category');
     if (!['Pulizie','Bollette','Lavanderia','Commissioni','Altro'].includes(category)) fail(400, 'Categoria non valida.');

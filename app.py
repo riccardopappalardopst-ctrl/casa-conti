@@ -130,7 +130,7 @@ def state():
     queries = {
         'homes': 'SELECT * FROM homes ORDER BY name',
         'stays': 'SELECT * FROM stays ORDER BY start DESC, id DESC',
-        'confirmations': 'SELECT * FROM confirmations WHERE stay IS NULL ORDER BY id DESC',
+        'confirmations': "SELECT * FROM confirmations WHERE stay IS NULL AND NOT EXISTS (SELECT 1 FROM stays WHERE platform='Booking.com' AND state='confirmed' AND stays.code=confirmations.code) ORDER BY id DESC",
         'expenses': 'SELECT * FROM expenses ORDER BY day DESC, id DESC',
     }
     return jsonify(demo=demo, **{
@@ -160,6 +160,32 @@ def remove_expense(expense_id):
         db.execute('DELETE FROM expenses WHERE id=?', (expense_id,))
     return '', 204
 
+@app.post('/api/stays')
+def add_stay():
+    data = payload()
+    platform = string(data, 'platform')
+    if platform not in ('Airbnb', 'Booking.com', 'Diretta'):
+        abort(400, 'Canale non valido.')
+    start, end = day(data, 'start'), day(data, 'end')
+    if end <= start:
+        abort(400, 'Il check-out deve seguire il check-in.')
+    guests = number(data, 'guests', 1, False)
+    if guests is not None and guests > 1000:
+        abort(400, 'Numero di ospiti non valido.')
+    amount = number(data, 'amount', required=False)
+    room = amount if platform == 'Airbnb' else None
+    fee = number(data, 'fee', required=False) if platform == 'Airbnb' else None
+    expected = amount
+    if platform == 'Airbnb':
+        expected = room - fee - (room * 21 + 50) // 100 if room is not None and fee is not None else None
+    with database() as db:
+        db.execute("""INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected)
+                      VALUES (?,?,'confirmed',?,?,?,?,?,?,?)""",
+                   (number(data, 'home', 1), platform, string(data, 'code', False),
+                    start, end, guests, room, fee, expected))
+    return '', 204
+
+
 @app.post('/api/stays/<int:stay>/<action>')
 def update(stay, action):
     data = payload()
@@ -179,10 +205,10 @@ def update(stay, action):
         elif action == 'payout' and row['state'] == 'confirmed':
             db.execute('UPDATE stays SET paid=?, received=? WHERE id=?',
                        (day(data,'paid'),number(data,'received'),stay))
-        elif action == 'tax' and row['platform'] == 'Booking.com' and row['state'] == 'confirmed' and row['guests']:
+        elif action == 'tax' and row['platform'] in ('Booking.com', 'Diretta') and row['state'] == 'confirmed' and row['guests']:
             db.execute('UPDATE stays SET tax_paid=? WHERE id=?', (day(data,'day'),stay))
         elif action == 'match' and row['state'] == 'pending':
-            notice = db.execute('SELECT * FROM confirmations WHERE id=? AND stay IS NULL',
+            notice = db.execute("SELECT * FROM confirmations WHERE id=? AND stay IS NULL',
                                 (number(data,'confirmation',1),)).fetchone()
             if not notice or any(notice[k] is not None and notice[k] != row[k] for k in ('home','start','end')):
                 abort(409, 'Conferma già abbinata o incompatibile con la richiesta.')
