@@ -208,7 +208,7 @@ def update(stay, action):
         elif action == 'tax' and row['platform'] in ('Booking.com', 'Diretta') and row['state'] == 'confirmed' and row['guests']:
             db.execute('UPDATE stays SET tax_paid=? WHERE id=?', (day(data,'day'),stay))
         elif action == 'match' and row['state'] == 'pending':
-            notice = db.execute("SELECT * FROM confirmations WHERE id=? AND stay IS NULL',
+            notice = db.execute('SELECT * FROM confirmations WHERE id=? AND stay IS NULL',
                                 (number(data,'confirmation',1),)).fetchone()
             if not notice or any(notice[k] is not None and notice[k] != row[k] for k in ('home','start','end')):
                 abort(409, 'Conferma già abbinata o incompatibile con la richiesta.')
