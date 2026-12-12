@@ -1,5 +1,5 @@
 const ENDPOINT = 'https://casa-conti.riccardo-pappalardo-pst.workers.dev/api/import';
-const SUBJECTS = '{subject:"Prenotazione confermata" subject:"Nuova richiesta di prenotazione" subject:"Promemoria: richiesta di prenotazione" subject:"Hai una nuova prenotazione!"}';
+const SUBJECTS = '{subject:"Prenotazione confermata" subject:"Nuova richiesta di prenotazione" subject:"Promemoria: richiesta di prenotazione" subject:"Hai una nuova prenotazione!" subject:"Prenotazione cancellata" subject:"Cancellazione effettuata"}';
 const MONTHS = ['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
 
 function verificaCollegamento() {
@@ -37,7 +37,7 @@ function attivaDueControlli() {
 function scan_(write, enrichAirbnb = false) {
   const forwarder = PropertiesService.getScriptProperties().getProperty('FORWARDER_EMAIL')?.trim().toLowerCase();
   if (!forwarder) throw new Error('Imposta FORWARDER_EMAIL nelle proprietà dello script.');
-  const counts = {airbnb_confirmation:0, booking_request:0, booking_confirmation:0, daVerificare:0, erroriDecodifica:0, mittenteNonRiconosciuto:0, erroriInvio:0};
+  const counts = {airbnb_confirmation:0, booking_request:0, booking_confirmation:0, airbnb_cancellation:0, booking_cancellation:0, daVerificare:0, erroriDecodifica:0, mittenteNonRiconosciuto:0, erroriInvio:0};
   let pageToken;
   do {
     const page = Gmail.Users.Messages.list('me', {
@@ -283,6 +283,14 @@ function record_(headers, body, source) {
       : decodedBody_({headers:{'content-type': 'text/plain; charset=' + charset,
         'content-transfer-encoding':'quoted-printable'}, body:content.replace(/_/g,' ')}));
   const year = +(/\b(20\d{2})\b/.exec(headers.date || '')?.[1] || 0);
+  if (sender === 'automated@airbnb.com') {
+    const cancelled = /^cancellazione effettuata:\s*prenotazione numero\s+([A-Z0-9]{6,20})\b/i.exec(subject);
+    if (cancelled) return {kind:'airbnb_cancellation', source, code:cancelled[1].toUpperCase()};
+  }
+  if (sender === 'noreply@booking.com') {
+    const cancelled = /^(?:booking\.com\s*-\s*)?prenotazione cancellata!\s*\(\s*(\d{6,20})\s*[,)]/i.exec(subject);
+    if (cancelled) return {kind:'booking_cancellation', source, code:cancelled[1]};
+  }
   if (sender === 'noreply@booking.com' && /hai una nuova prenotazione!/i.test(subject)) {
     const match = /\((\d{6,20})(?:,\s*([^)]*))?\)/.exec(subject);
     if (!match) return null;
