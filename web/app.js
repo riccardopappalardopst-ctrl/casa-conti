@@ -208,7 +208,7 @@ function stayCard(row) {
   const isBooking = row.platform === 'Booking.com';
   const booking = isBooking ? bookingCosts(row.expected) : null;
   return `<article class="entry booking-card">
-  <div class="entry-head"><div><h4>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h4>
+  <div class="entry-head"><div><h4 class="booking-title">${html(row.platform)}${row.code ? ` <span class="booking-code">${html(row.code)}</span>` : ''}</h4>
   </div>
   <span class="badge">${confirmed ? 'Confermata' : 'Richiesta'}</span></div>
   <details><summary>Dettagli prenotazione</summary>
