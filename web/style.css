@@ -135,3 +135,40 @@ details form,.entry>form{margin-top:8px}
   color: var(--channel-color);
   font: 700 1rem/1.35 ui-monospace, monospace;
 }
+
+.expense-group {
+  --expense-color: #3a5047;
+  --expense-border: #dce5df;
+  --expense-background: #f7faf8;
+  border: 1px solid var(--expense-border);
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: var(--expense-background);
+}
+.expense-group + .expense-group { margin-top: 10px; }
+.expense-group > summary {
+  color: var(--expense-color);
+  padding-block: 4px;
+  font-size: .95rem;
+}
+.expense-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  color: var(--expense-color);
+  font-size: .75rem;
+  font-weight: 650;
+  vertical-align: middle;
+}
+.expense-brand img {
+  flex: none;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #fff;
+}
+.expense-iren { --expense-color: #126064; --expense-border: #bee0dd; --expense-background: #f1faf9; }
+.expense-nwg { --expense-color: #186249; --expense-border: #bde1d3; --expense-background: #f2faf6; }
+.expense-iliad { --expense-color: #aa1824; --expense-border: #efc8cb; --expense-background: #fff5f5; }
+.expense-tecnolav { --expense-color: #215981; --expense-border: #c7ddea; --expense-background: #f3f9fc; }
+.expense-alba { --expense-color: #86303b; --expense-border: #e8cfd2; --expense-background: #fdf7f7; }

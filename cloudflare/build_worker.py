@@ -16,7 +16,8 @@ assets = {
     route: (mime + "; charset=utf-8", (web / filename).read_text(encoding="utf-8"))
     for route, (filename, mime) in files.items()
 }
-for filename in ("icon-192.png", "icon-512.png", "apple-touch-icon.png", "airbnb.png", "booking.png"):
+for filename in ("icon-192.png", "icon-512.png", "apple-touch-icon.png", "airbnb.png", "booking.png",
+                 "expense-iren.png", "expense-nwg.png", "expense-iliad.png", "expense-alba.png"):
     assets["/" + filename] = (
         "image/png", base64.b64encode((web / filename).read_bytes()).decode("ascii")
     )

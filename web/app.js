@@ -92,6 +92,14 @@ function render() {
   renderExpenses(state.expenses.filter(selected));
 }
 
+const expenseBrands = {
+  'Bollette Gas': {name:'IREN', style:'iren', icon:'expense-iren.png'},
+  'Bollette Luce': {name:'NWG Energia', style:'nwg', icon:'expense-nwg.png'},
+  Internet: {name:'Iliad', style:'iliad', icon:'expense-iliad.png'},
+  Lavanderia: {name:'Tecnolav', style:'tecnolav'},
+  TARI: {name:'Comune di Alba', style:'alba', icon:'expense-alba.png'},
+};
+
 const openedExpenseGroups = new Set();
 
 function renderExpenses(expenses) {
@@ -108,9 +116,16 @@ function renderExpenses(expenses) {
   }
   const open = group => openedExpenseGroups.has(group) ? ' open' : '';
   panel.innerHTML = [...categories.entries()].sort(([a],[b]) => a.localeCompare(b, 'it'))
-    .map(([category, rows]) => `<details class="reservation-group" data-group="${html(category)}"${open(category)}>
-      <summary>${html(category)}</summary>
-      ${datedGroups(rows, category, open, 'day', expenseLine)}</details>`).join('')
+    .map(([category, rows]) => {
+      const brand = Object.hasOwn(expenseBrands, category) ? expenseBrands[category] : null;
+      const style = brand ? ' expense-' + brand.style : '';
+      const label = brand ? `<span class="expense-brand">
+        ${brand.icon ? `<img src="./${brand.icon}" width="22" height="22" alt="">` : ''}
+        ${brand.name}</span>` : '';
+      return `<details class="reservation-group expense-group${style}" data-group="${html(category)}"${open(category)}>
+        <summary>${html(category)}${label}</summary>
+        ${datedGroups(rows, category, open, 'day', expenseLine)}</details>`;
+    }).join('')
     || '<p class="muted">Nessuna spesa registrata.</p>';
 }
 
