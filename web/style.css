@@ -61,3 +61,54 @@ details form,.entry>form{margin-top:8px}
 .reservation-group>summary{font-size:1.05rem}
 .reservation-year,.reservation-month{margin:8px 0 4px 12px}
 .reservation-month>summary{text-transform:capitalize}
+
+.booking-channel {
+  --channel-color: #161616;
+  --channel-border: #dedede;
+  --channel-background: #f7f7f7;
+  border: 1px solid var(--channel-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--channel-background);
+}
+.booking-channel + .booking-channel { margin-top: 12px; }
+.channel-airbnb {
+  --channel-color: #b51f3d;
+  --channel-border: #efc7d0;
+  --channel-background: #fff6f8;
+}
+.channel-booking {
+  --channel-color: #064493;
+  --channel-border: #c8d9ef;
+  --channel-background: #f3f8ff;
+}
+.booking-channel > summary,
+.booking-channel .reservation-year > summary,
+.booking-channel .reservation-month > summary {
+  color: var(--channel-color);
+  padding-block: 4px;
+}
+.booking-channel > summary { font-size: 1.05rem; }
+.booking-channel .reservation-year > summary { font-size: .88rem; }
+.booking-channel .reservation-month > summary { font-size: .8rem; }
+.channel-icon {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 8px;
+  width: 20px;
+  height: 20px;
+}
+.pirate {
+  text-align: center;
+  font-size: 1.18rem;
+  line-height: 20px;
+}
+.booking-card,
+.booking-card:last-child {
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid var(--channel-border);
+  border-radius: 10px;
+  background: #fff;
+}
+.booking-card + .booking-card { margin-top: 12px; }

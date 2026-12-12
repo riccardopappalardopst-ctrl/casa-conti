@@ -124,6 +124,12 @@ function expenseLine(row) {
 let bookingSearchActive = false;
 const openedBookingGroups = new Set();
 
+const channelStyles = {
+  Airbnb: {className:'airbnb', logo:'airbnb.png'},
+  'Booking.com': {className:'booking', logo:'booking.png'},
+  Diretta: {className:'direct'},
+};
+
 function renderBookings() {
   const home = Number($('home').value);
   const query = $('booking-search').value.trim().toLowerCase();
@@ -143,8 +149,12 @@ function renderBookings() {
     const group = results.filter(row => row.platform === channel);
     if (!group.length) return '';
     const bookings = channel === 'Diretta' ? group.map(stayCard).join('') : datedGroups(group, channel, open, 'start', stayCard);
-    return `<details class="reservation-group" data-group="${channel}"${open(channel)}>
-      <summary>${channel}</summary>${bookings}</details>`;
+    const {className, logo} = channelStyles[channel];
+    const icon = logo
+      ? `<img class="channel-icon" src="./${logo}" width="20" height="20" alt="">`
+      : '<span class="channel-icon pirate" aria-hidden="true">☠︎</span>';
+    return `<details class="reservation-group booking-channel channel-${className}" data-group="${channel}"${open(channel)}>
+      <summary>${icon}${channel}</summary>${bookings}</details>`;
   }).join('') || `<p class="muted">${query ? 'Nessuna prenotazione con questo codice.' : 'Nessuna prenotazione.'}</p>`;
   $('confirmations').innerHTML = state.confirmations.filter(notice => (!home || !notice.home || notice.home === home) && matchesCode(notice))
     .map(notice => {
@@ -197,7 +207,7 @@ function stayCard(row) {
   const confirmed = row.state === 'confirmed';
   const isBooking = row.platform === 'Booking.com';
   const booking = isBooking ? bookingCosts(row.expected) : null;
-  return `<article class="entry">
+  return `<article class="entry booking-card">
   <div class="entry-head"><div><h4>${html(row.platform)}${row.code ? ' · ' + html(row.code) : ''}</h4>
   </div>
   <span class="badge">${confirmed ? 'Confermata' : 'Richiesta'}</span></div>
