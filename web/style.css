@@ -172,3 +172,5 @@ details form,.entry>form{margin-top:8px}
 .expense-iliad { --expense-color: #aa1824; --expense-border: #efc8cb; --expense-background: #fff5f5; }
 .expense-tecnolav { --expense-color: #215981; --expense-border: #c7ddea; --expense-background: #f3f9fc; }
 .expense-alba { --expense-color: #86303b; --expense-border: #e8cfd2; --expense-background: #fdf7f7; }
+
+#download-report{align-self:end}

@@ -217,6 +217,117 @@ function bookingCosts(total) {
     net: total - commission - withholding - transaction - vat};
 }
 
+function downloadReport() {
+  const annual = $('period').value === 'year';
+  const period = annual ? $('year').value : $('month').value;
+  if (!(annual ? /^\d{4}$/ : /^\d{4}-(0[1-9]|1[0-2])$/).test(period)
+      || Number(period.slice(0, 4)) < 2000) {
+    $('status').textContent = 'Seleziona un periodo valido per scaricare il report.';
+    return;
+  }
+  $('status').textContent = '';
+  const home = Number($('home').value);
+  const title = home ? homeName(home) : 'Tutti gli alloggi';
+  const documentBody = reportDocument(state, period, home, title);
+  const url = URL.createObjectURL(new Blob([documentBody], {type:'text/html;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `pappalardo-mo-report-${period}${home ? '-alloggio-' + home : ''}.html`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function reportDocument(data, period, home, title) {
+  const selected = row => !home || row.home === home;
+  const inPeriod = date => date?.startsWith(period);
+  const confirmed = data.stays.filter(row => selected(row) && row.state === 'confirmed');
+  const payouts = confirmed.filter(row => inPeriod(row.paid));
+  const expenses = data.expenses.filter(row => selected(row) && inPeriod(row.day));
+  const checkouts = confirmed.filter(row => inPeriod(row.end));
+  const total = (rows, field) => rows.reduce((sum, row) => sum + (row[field] ?? 0), 0);
+  const income = total(payouts, 'received');
+  const costs = total(expenses, 'amount');
+  const cash = income - costs;
+  const from = Date.parse(period.length === 4 ? period + '-01-01' : period + '-01');
+  const until = new Date(from);
+  if (period.length === 4) until.setUTCFullYear(until.getUTCFullYear() + 1);
+  else until.setUTCMonth(until.getUTCMonth() + 1);
+  const day = 86400000;
+  const occupied = new Set();
+  for (const stay of confirmed) {
+    const start = Math.max(from, Date.parse(stay.start));
+    const end = Math.min(+until, Date.parse(stay.end));
+    for (let night = start; night < end; night += day) occupied.add(stay.home + ':' + night);
+  }
+  const available = (+until - from) / day * data.homes.filter(row => !home || row.id === home).length;
+  const percent = new Intl.NumberFormat('it-IT', {style:'percent', maximumFractionDigits:1});
+  const coverage = available ? percent.format(occupied.size / available) : '—';
+  const byCategory = new Map();
+  for (const expense of expenses) {
+    const category = expense.category.startsWith('Altro · ') ? 'Altro' : expense.category;
+    byCategory.set(category, (byCategory.get(category) ?? 0) + expense.amount);
+  }
+  const expected = row => {
+    if (row.platform === 'Airbnb') return row.room == null ? null : row.expected;
+    if (row.platform === 'Booking.com') return bookingCosts(row.expected)?.net ?? null;
+    return row.expected;
+  };
+  const names = ['Airbnb','Booking.com','Diretta'];
+  const channels = names.map(name => {
+    const stays = checkouts.filter(row => row.platform === name);
+    const estimates = stays.map(expected).filter(value => value != null);
+    return [name, stays.length, euros(total(payouts.filter(row => row.platform === name), 'received')),
+      euros(estimates.length ? estimates.reduce((sum, value) => sum + value, 0) : null),
+      stays.length - estimates.length];
+  });
+  const monthly = Array.from({length:period.length === 4 ? 12 : 0}, (_,index) => {
+    const month = period + '-' + String(index + 1).padStart(2,'0');
+    const received = total(payouts.filter(row => row.paid.startsWith(month)), 'received');
+    const spent = total(expenses.filter(row => row.day.startsWith(month)), 'amount');
+    return [monthName.format(new Date(month + '-01T00:00:00Z')), euros(received), euros(spent), euros(received - spent)];
+  });
+  const taxes = [
+    ['Gestita da Airbnb', euros(checkouts.filter(row => row.platform === 'Airbnb').reduce((sum, row) => sum + (tax(row) ?? 0), 0))],
+    ['Versata al Comune nel periodo', euros(confirmed.filter(row => inPeriod(row.tax_paid)).reduce((sum, row) => sum + (tax(row) ?? 0), 0))],
+    ['Da versare per soggiorni con check-out nel periodo', euros(checkouts.filter(row => row.platform !== 'Airbnb' && !row.tax_paid).reduce((sum, row) => sum + (tax(row) ?? 0), 0))],
+    ['Soggiorni con ospiti da indicare', checkouts.filter(row => row.guests == null).length],
+  ];
+  const table = (heads, rows) => `<table><thead><tr>${heads.map(cell => `<th scope="col">${html(cell)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(([label, ...cells]) => `<tr><th scope="row">${html(label)}</th>${cells.map(cell => `<td>${html(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const periodLabel = period.length === 4 ? period : monthName.format(new Date(from)) + ' ' + period.slice(0,4);
+  return `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Report alloggio · ${html(periodLabel)}</title>
+    <style>
+    :root{font:15px/1.5 system-ui,sans-serif;color:#14352b;background:white}
+    body{max-width:880px;margin:32px auto;padding:0 16px}
+    h1{font-size:2rem;margin:.25em 0} h2{font-size:1.15rem;margin:1.4em 0 .4em}
+    p{margin:.35em 0} table{width:100%;border-collapse:collapse;overflow-wrap:anywhere}
+    th,td{padding:7px 5px;text-align:right;border-bottom:1px solid #dce8df}
+    th:first-child{text-align:left} thead{background:#e8f3ec}
+    @media(max-width:500px){table{font-size:.8rem}body{margin:16px auto}}
+    @media print{body{margin:0;max-width:none}h2{break-after:avoid}tr{break-inside:avoid}thead{display:table-header-group}}
+    </style></head><body>
+    <header><p>Gestionale Pappalardo/Mo</p><h1>Report di andamento</h1><p>${html(title)} · ${html(periodLabel)}</p></header>
+    <h2>Riepilogo</h2>
+    ${table(['Indicatore','Valore'], [
+      ['Accrediti ricevuti', euros(income)], ['Spese registrate', euros(costs)], ['Netto di cassa', euros(cash)],
+      ['Margine di cassa', income > 0 ? percent.format(cash / income) : '—'],
+      ['Soggiorni conclusi nel periodo', checkouts.length], ['Notti prenotate nel periodo', occupied.size],
+      ['Quota delle notti di calendario prenotate', coverage],
+    ])}
+    <p>Incassi e spese sono attribuiti alla data di accredito o di pagamento della spesa. Le notti si contano una sola volta per alloggio. La quota usa tutte le notti di calendario del periodo e comprende le date eventualmente non disponibili alla vendita.</p>
+    ${period.length === 4 ? '<h2>Andamento mensile</h2>' + table(['Mese','Incassi','Spese','Netto di cassa'], monthly) : ''}
+    <h2>Ricavi per canale</h2>
+    ${table(['Canale','Soggiorni conclusi','Incassato','Netto previsto','Stime mancanti'], channels)}
+    <p>Il previsto si riferisce ai check-out del periodo e include solo gli importi calcolabili. Le prenotazioni sono conteggiate dopo la conferma.</p>
+    <h2>Spese per categoria</h2>
+    ${byCategory.size ? table(['Categoria','Totale'], [...byCategory].sort(([a],[b]) => a.localeCompare(b,'it')).map(([name,value]) => [name,euros(value)])) : '<p>Nessuna spesa registrata nel periodo.</p>'}
+    <h2>Tassa di soggiorno</h2>${table(['Voce','Valore'], taxes)}
+    <p>La tassa di soggiorno è esclusa dal netto di cassa.</p></body></html>`;
+}
+
 function stayCard(row) {
   const airbnb = row.platform === 'Airbnb';
   const confirmed = row.state === 'confirmed';
@@ -275,6 +386,7 @@ if (workerMode || (location.hostname.endsWith('.github.io') && !apiBase)) {
 } else if (location.hostname.endsWith('.preview.chatgpt.site')) {
   $('login-note').textContent = 'Chiave per l’anteprima dimostrativa: prova-casa-mo';
 }
+$('download-report').addEventListener('click', downloadReport);
 $('booking-search').addEventListener('input', renderBookings);
 for (const id of ['home','period','month','year']) $(id).addEventListener('change', render);
 $('logout').addEventListener('click', async () => {
