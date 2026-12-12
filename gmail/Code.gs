@@ -231,7 +231,16 @@ function parse_(raw, source, forwarder) {
   const text = plain_(root);
   const match = /(?:messaggio originale|forwarded message)[^\n]*\n([\s\S]*?)\n\s*\n([\s\S]+)/i.exec(text);
   if (!match) return [];
-  const h = entity_(match[1]).headers;
+  const headerLines = match[1].split('\n');
+  const unfolded = [];
+  for (const line of headerLines) {
+    if (/^(?:da|from|a|to|inviato|date|oggetto|subject):/i.test(line)) {
+      unfolded.push(line);
+    } else if (unfolded.length && /^(?:oggetto|subject):/i.test(unfolded[unfolded.length - 1])) {
+      unfolded[unfolded.length - 1] += ' ' + line.trim();
+    }
+  }
+  const h = entity_(unfolded.join('\n')).headers;
   const record = record_({from:h.da || h.from, subject:h.oggetto || h.subject,
     date:h.inviato || h.date}, match[2], source);
   return record ? [record] : [];
@@ -255,7 +264,11 @@ function day_(value, originYear) {
   return dates.length === 1 ? dates[0].toISOString().slice(0,10) : null;
 }
 
-function cents_(value) {
+function cents_(value, booking = false) {
+  if (booking) {
+    value = value.replace(/\*+$/, '').trim()
+      .replace(/(\d)\.(\d{2})(?=\s*(?:€|EUR)?$)/i, '$1,$2');
+  }
   const match = /^(?:€\s*)?((?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?)\s*(?:€|EUR)?$/i.exec(value);
   if (!match || !/€|EUR/i.test(value)) return null;
   const [whole, fraction='00'] = match[1].replace(/\./g,'').split(',');
@@ -311,7 +324,7 @@ function record_(headers, body, source) {
     const month = named ? months.indexOf(named) % 12 + 1 : 0;
     if (!month || start.slice(0,7) < year+'-'+String(month).padStart(2,'0')) return null;
   }
-  const amount = cents_(field_(body,air ? /^tu guadagni$/i : /^prezzo totale$/i));
+  const amount = cents_(field_(body,air ? /^tu guadagni$/i : /^prezzo totale$/i), !air);
   if (!air && amount === null) return null;
   const code = air ? field_(body,/^codice di conferma$/i) : '';
   if (air && !/^[A-Z\d]{6,20}$/.test(code)) return null;
