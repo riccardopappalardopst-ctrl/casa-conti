@@ -195,11 +195,27 @@ async function importNotice(request, env) {
   const data = await body(request);
   const optional = (read, field, ...limits) => data[field] == null ? null : read(data, field, ...limits);
   const kind = text(data, 'kind');
-  if (!['airbnb_confirmation','booking_request','booking_confirmation'].includes(kind)) {
+  if (!['airbnb_confirmation','booking_request','booking_confirmation','airbnb_cancellation','booking_cancellation'].includes(kind)) {
     fail(400, 'Tipo di notifica non supportato.');
   }
   const source = text(data, 'source');
+  if (source.startsWith('cancelled:')) fail(400, 'Identificativo notifica non valido.');
   const db = env.DB;
+  const platform = kind.startsWith('airbnb_') ? 'Airbnb' : 'Booking.com';
+  const noticeCode = optional(text, 'code');
+  const cancellation = kind.endsWith('_cancellation');
+  if (cancellation && !noticeCode) fail(400, 'Codice di cancellazione mancante.');
+  const cancellationKey = noticeCode ? 'cancelled:' + await hash(platform + ':' + noticeCode) : null;
+  if (cancellation) {
+    const statements = [db.prepare('INSERT OR IGNORE INTO imports(source) VALUES (?)').bind(cancellationKey)];
+    if (platform === 'Booking.com') {
+      statements.push(db.prepare(`DELETE FROM confirmations WHERE code=? OR stay IN
+        (SELECT id FROM stays WHERE platform=? AND code=?)`).bind(noticeCode, platform, noticeCode));
+    }
+    statements.push(db.prepare('DELETE FROM stays WHERE platform=? AND code=?').bind(platform, noticeCode));
+    await db.batch(statements);
+    return new Response(null, {status:204});
+  }
   const confirmation = kind === 'booking_confirmation';
   const airbnb = kind === 'airbnb_confirmation';
   const seen = await db.prepare('SELECT 1 FROM imports WHERE source=?').bind(source).first();
@@ -220,7 +236,7 @@ async function importNotice(request, env) {
     }
     return new Response(null, {status:204});
   }
-  const code = kind === 'booking_request' ? optional(text, 'code') : text(data, 'code');
+  const code = kind === 'booking_request' ? noticeCode : text(data, 'code');
   if (data.enrich_only === true && !airbnb) fail(400, 'Aggiornamento disponibile solo per Airbnb.');
   const enrichOnly = data.enrich_only === true;
   let home = optional(integer, 'home', 1);
@@ -240,8 +256,8 @@ async function importNotice(request, env) {
   const updates = [];
   if (confirmation) {
     insert = db.prepare(`INSERT INTO confirmations(code,home,start,end)
-      SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM imports WHERE source=?)
-      ON CONFLICT(code) DO NOTHING`).bind(code, home, start, end, source);
+      SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM imports WHERE source IN (?,?))
+      ON CONFLICT(code) DO NOTHING`).bind(code, home, start, end, source, cancellationKey);
   } else {
     const guests = optional(integer, 'guests', 1, 1000);
     if (airbnb && guests !== null) {
@@ -264,10 +280,10 @@ async function importNotice(request, env) {
         .bind(expected, room, fee, code, home, start, end, room, room));
     }
     insert = db.prepare(`INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected)
-      SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM imports WHERE source=?)
+      SELECT ?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM imports WHERE source IN (?,?))
       ON CONFLICT(platform,code) DO NOTHING`)
       .bind(home, airbnb ? 'Airbnb' : 'Booking.com', airbnb ? 'confirmed' : 'pending',
-        code, start, end, guests, room, fee, expected, source);
+        code, start, end, guests, room, fee, expected, source, cancellationKey);
   }
   if (enrichOnly) {
     if (updates.length) await db.batch(updates);
