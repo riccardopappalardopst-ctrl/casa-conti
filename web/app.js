@@ -229,14 +229,80 @@ function downloadReport() {
   const home = Number($('home').value);
   const title = home ? homeName(home) : 'Tutti gli alloggi';
   const documentBody = reportDocument(state, period, home, title);
-  const url = URL.createObjectURL(new Blob([documentBody], {type:'text/html;charset=utf-8'}));
+  downloadHtml(documentBody, `pappalardo-mo-report-${period}${home ? '-alloggio-' + home : ''}.html`);
+}
+
+function downloadHtml(content, filename) {
+  const url = URL.createObjectURL(new Blob([content], {type:'text/html;charset=utf-8'}));
   const link = document.createElement('a');
   link.href = url;
-  link.download = `pappalardo-mo-report-${period}${home ? '-alloggio-' + home : ''}.html`;
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function downloadAlbaReport() {
+  const year = $('period').value === 'year' ? $('year').value : $('month').value.slice(0, 4);
+  if (!/^\d{4}$/.test(year) || Number(year) < 2000) {
+    $('status').textContent = 'Seleziona un anno valido per scaricare il riepilogo.';
+    return;
+  }
+  $('status').textContent = '';
+  const home = Number($('home').value);
+  const title = home ? homeName(home) : 'Tutti gli alloggi';
+  downloadHtml(albaReportDocument(state.stays, year, home, title),
+    `riepilogo-alba-${year}${home ? '-alloggio-' + home : ''}.html`);
+}
+
+function albaReportDocument(stays, year, home, title) {
+  const confirmed = stays.filter(stay => stay.state === 'confirmed' && (!home || home === stay.home));
+  const months = Array.from({length:12}, (_, month) => {
+    const start = Date.UTC(Number(year), month, 1);
+    const end = Date.UTC(Number(year), month + 1, 1);
+    let guests = 0;
+    let nights = 0;
+    let missing = 0;
+    for (const stay of confirmed) {
+      const arrival = Date.parse(stay.start);
+      const departure = Date.parse(stay.end);
+      const overlap = Math.min(end, departure) - Math.max(start, arrival);
+      if (!(overlap > 0)) continue;
+      if (stay.guests == null) {
+        missing++;
+        continue;
+      }
+      if (arrival >= start) guests += stay.guests;
+      nights += stay.guests * overlap / 86400000;
+    }
+    return {name:monthName.format(new Date(start)), guests, nights, missing};
+  });
+  const sum = field => months.reduce((total, month) => total + month[field], 0);
+  return `<!doctype html><html lang="it"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Riepilogo imposta di soggiorno · ${html(year)}</title>
+    <style>
+    body{font:15px/1.5 system-ui,sans-serif;color:#14352b;max-width:760px;margin:32px auto;padding:0 16px}
+    h1{font-size:clamp(1.45rem,5vw,2rem);margin:.3em 0}
+    table{width:100%;border-collapse:collapse;margin:18px 0}
+    th,td{padding:7px 5px;text-align:right;border-bottom:1px solid #dce8df}
+    th:first-child{text-align:left} thead,tfoot{background:#e8f3ec}
+    tbody th{text-transform:capitalize}
+    @media(max-width:500px){table{font-size:.8rem}body{margin:16px auto}}
+    @media print{body{margin:0}tr{break-inside:avoid}thead{display:table-header-group}}
+    </style></head><body>
+    <header><p>Comune di Alba</p><h1>Riepilogo imposta di soggiorno</h1>
+    <p>${html(title)} · ${html(year)}</p></header>
+    <table><thead><tr><th scope="col">Mese</th><th scope="col">Ospiti arrivati</th>
+    <th scope="col">Pernottamenti</th><th scope="col">Soggiorni con ospiti mancanti</th></tr></thead>
+    <tbody>${months.map(month => `<tr><th scope="row">${html(month.name)}</th><td>${month.guests}</td>
+    <td>${month.nights}</td><td>${month.missing}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><th scope="row">Totale anno</th><td>${sum('guests')}</td><td>${sum('nights')}</td><td>—</td></tr></tfoot></table>
+    <p>Il riepilogo usa le prenotazioni confermate di tutti i canali e il numero di ospiti salvato nel campo «Ospiti soggetti alla tassa».</p>
+    <p>Gli ospiti sono conteggiati nel mese di check-in. Un pernottamento corrisponde a una persona per una notte. Le notti si ripartiscono per mese e la data di check-out è esclusa.</p>
+    <p>I soggiorni senza numero di ospiti sono segnalati in ogni mese interessato. I totali di ospiti e pernottamenti di quei mesi sono parziali.</p>
+    </body></html>`;
 }
 
 function reportDocument(data, period, home, title) {
@@ -387,6 +453,7 @@ if (workerMode || (location.hostname.endsWith('.github.io') && !apiBase)) {
   $('login-note').textContent = 'Chiave per l’anteprima dimostrativa: prova-casa-mo';
 }
 $('download-report').addEventListener('click', downloadReport);
+$('download-alba-report').addEventListener('click', downloadAlbaReport);
 $('booking-search').addEventListener('input', renderBookings);
 for (const id of ['home','period','month','year']) $(id).addEventListener('change', render);
 $('logout').addEventListener('click', async () => {
