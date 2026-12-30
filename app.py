@@ -35,6 +35,11 @@ with sqlite3.connect(db_path) as db:
       day TEXT NOT NULL, category TEXT NOT NULL, amount INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS imports(source TEXT PRIMARY KEY);
     """)
+    db.execute('BEGIN IMMEDIATE')
+    columns = {row[1] for row in db.execute('PRAGMA table_info(stays)')}
+    if 'children_under_ten' not in columns:
+        migration = Path(__file__).parent / 'cloudflare/migrations/0003_stay_children.sql'
+        db.execute(migration.read_text(encoding='utf-8'))
     if demo:
         db.execute("""INSERT OR IGNORE INTO stays
           (home,platform,state,code,start,end,guests,room,fee,expected,received,paid)
@@ -175,6 +180,9 @@ def add_stay():
     guests = number(data, 'guests', 1, False)
     if guests is not None and guests > 1000:
         abort(400, 'Numero di ospiti non valido.')
+    children = number(data, 'children_under_ten', required=False) or 0
+    if children > (guests or 0):
+        abort(400, 'Il numero di bambini supera il totale degli ospiti.')
     amount = number(data, 'amount', required=False)
     room = amount if platform == 'Airbnb' else None
     fee = number(data, 'fee', required=False) if platform == 'Airbnb' else None
@@ -182,10 +190,10 @@ def add_stay():
     if platform == 'Airbnb':
         expected = room - fee - (room * 21 + 50) // 100 if room is not None and fee is not None else None
     with database() as db:
-        db.execute("""INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected)
-                      VALUES (?,?,'confirmed',?,?,?,?,?,?,?)""",
+        db.execute("""INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected,children_under_ten)
+                      VALUES (?,?,'confirmed',?,?,?,?,?,?,?,?)""",
                    (number(data, 'home', 1), platform, string(data, 'code', False),
-                    start, end, guests, room, fee, expected))
+                    start, end, guests, room, fee, expected, children))
     return '', 204
 
 
@@ -203,16 +211,17 @@ def update(stay, action):
         if row is None:
             abort(404, 'Prenotazione inesistente.')
         if action == 'guests':
-            if row['tax_paid']:
-                abort(409, 'Tassa già versata.')
-            guests = number(data,'guests',1)
-            if guests > 1000:
-                abort(400, 'Numero di ospiti non valido.')
-            db.execute('UPDATE stays SET guests=? WHERE id=?', (guests,stay))
+            guests = number(data, 'guests', 1)
+            children = number(data, 'children_under_ten', required=False)
+            if children is None:
+                children = row['children_under_ten']
+            if guests > 1000 or children > guests:
+                abort(400, 'Numero di ospiti o bambini non valido.')
+            db.execute('UPDATE stays SET guests=?, children_under_ten=? WHERE id=?', (guests, children, stay))
         elif action == 'payout' and row['state'] == 'confirmed':
             db.execute('UPDATE stays SET paid=?, received=? WHERE id=?',
                        (day(data,'paid'),number(data,'received'),stay))
-        elif action == 'tax' and row['platform'] in ('Booking.com', 'Diretta') and row['state'] == 'confirmed' and row['guests']:
+        elif action == 'tax' and row['platform'] in ('Booking.com', 'Diretta') and row['state'] == 'confirmed' and (row['guests'] or 0) > row['children_under_ten']:
             db.execute('UPDATE stays SET tax_paid=? WHERE id=?', (day(data,'day'),stay))
         elif action == 'match' and row['state'] == 'pending':
             notice = db.execute('SELECT * FROM confirmations WHERE id=? AND stay IS NULL',

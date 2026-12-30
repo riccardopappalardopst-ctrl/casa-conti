@@ -116,6 +116,11 @@ async function state(db) {
   ]);
   return Response.json({homes:homes.results, stays:stays.results, confirmations:confirmations.results, expenses:expenses.results});
 }
+function childrenUnderTen(data, guests) {
+  if (data.children_under_ten == null) return 0;
+  return integer(data, 'children_under_ten', 0, guests ?? 0);
+}
+
 async function updateStay(db, id, action, data) {
   if (action === 'remove') {
     await db.batch([
@@ -126,13 +131,15 @@ async function updateStay(db, id, action, data) {
   }
   let result;
   if (action === 'guests') {
-    result = await db.prepare('UPDATE stays SET guests=? WHERE id=? AND tax_paid IS NULL')
-      .bind(integer(data, 'guests', 1, 1000), id).run();
+    const guests = integer(data, 'guests', 1, 1000);
+    const children = data.children_under_ten == null ? null : childrenUnderTen(data, guests);
+    result = await db.prepare(`UPDATE stays SET guests=?, children_under_ten=COALESCE(?,children_under_ten)
+      WHERE id=? AND COALESCE(?,children_under_ten)<=?`).bind(guests, children, id, children, guests).run();
   } else if (action === 'payout') {
     result = await db.prepare("UPDATE stays SET paid=?, received=? WHERE id=? AND state='confirmed'")
       .bind(date(data, 'paid'), integer(data, 'received'), id).run();
   } else if (action === 'tax') {
-    result = await db.prepare("UPDATE stays SET tax_paid=? WHERE id=? AND platform IN ('Booking.com','Diretta') AND state='confirmed' AND guests>0")
+    result = await db.prepare("UPDATE stays SET tax_paid=? WHERE id=? AND platform IN ('Booking.com','Diretta') AND state='confirmed' AND guests>children_under_ten")
       .bind(date(data, 'day'), id).run();
   } else {
     const confirmation = integer(data, 'confirmation', 1);
@@ -294,9 +301,10 @@ async function api(request, url, env) {
       : amount;
     const code = data.code == null ? null : text(data, 'code');
     const guests = data.guests == null ? null : integer(data, 'guests', 1, 1000);
-    await db.prepare(`INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected)
-      VALUES (?,?,'confirmed',?,?,?,?,?,?,?)`)
-      .bind(integer(data, 'home', 1), platform, code, start, end, guests, room, fee, expected).run();
+    await db.prepare(`INSERT INTO stays(home,platform,state,code,start,end,guests,room,fee,expected,children_under_ten)
+      VALUES (?,?,'confirmed',?,?,?,?,?,?,?,?)`)
+      .bind(integer(data, 'home', 1), platform, code, start, end, guests, room, fee, expected,
+        childrenUnderTen(data, guests)).run();
   } else if (url.pathname === '/api/expenses') {
     let category = text(data, 'category');
     if (!['Pulizie','Bollette','Bollette Luce','Bollette Gas','Bollette Acqua','TARI', 'Internet','Lavanderia','Commissioni','Altro'].includes(category)) {

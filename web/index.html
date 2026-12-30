@@ -40,7 +40,8 @@
 <label>Canale<select name="platform"><option>Diretta</option><option>Airbnb</option><option>Booking.com</option></select></label></div>
 <div class="pair"><label>Check-in<input name="start" type="date" required></label>
 <label>Check-out<input name="end" type="date" required></label></div>
-<div class="pair"><label>Ospiti soggetti alla tassa<input name="guests" type="number" min="1" max="1000"></label>
+<div class="pair"><label>Ospiti totali<input name="guests" type="number" min="1" max="1000"></label>
+<label>Bambini sotto i 10 anni<input name="children_under_ten" type="number" min="0" max="1000" value="0"></label>
 <label>Codice prenotazione<input name="code" maxlength="160"></label></div>
 <div class="pair"><label><span id="manual-amount-label">Importo previsto in euro</span><input name="amount" inputmode="decimal" placeholder="0,00"></label>
 <label id="manual-fee" hidden>Commissione host IVA inclusa in euro<input name="fee" inputmode="decimal" placeholder="0,00" disabled></label></div>

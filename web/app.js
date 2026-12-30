@@ -9,7 +9,7 @@ const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({
 const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Rome'}).format(new Date());
 const italianDate = day => day ? day.split('-').reverse().join('/') : '—';
 const tax = stay => stay.guests == null ? null :
-  150 * stay.guests * Math.round((Date.parse(stay.end) - Date.parse(stay.start)) / 86400000);
+  150 * (stay.guests - (stay.children_under_ten ?? 0)) * Math.round((Date.parse(stay.end) - Date.parse(stay.start)) / 86400000);
 const workerMode = location.origin === googleWorker;
 let key = '';
 let state;
@@ -263,6 +263,8 @@ function albaReportDocument(stays, year, home, title) {
     const end = Date.UTC(Number(year), month + 1, 1);
     let guests = 0;
     let nights = 0;
+    let exemptGuests = 0;
+    let exemptNights = 0;
     let missing = 0;
     for (const stay of confirmed) {
       const arrival = Date.parse(stay.start);
@@ -273,10 +275,15 @@ function albaReportDocument(stays, year, home, title) {
         missing++;
         continue;
       }
-      if (arrival >= start) guests += stay.guests;
+      const children = stay.children_under_ten ?? 0;
+      if (arrival >= start) {
+        guests += stay.guests;
+        exemptGuests += children;
+      }
       nights += stay.guests * overlap / 86400000;
+      exemptNights += children * overlap / 86400000;
     }
-    return {name:monthName.format(new Date(start)), guests, nights, missing};
+    return {name:monthName.format(new Date(start)), guests, nights, exemptGuests, exemptNights, missing};
   });
   const sum = field => months.reduce((total, month) => total + month[field], 0);
   return `<!doctype html><html lang="it"><head><meta charset="utf-8">
@@ -295,11 +302,12 @@ function albaReportDocument(stays, year, home, title) {
     <header><p>Comune di Alba</p><h1>Riepilogo imposta di soggiorno</h1>
     <p>${html(title)} · ${html(year)}</p></header>
     <table><thead><tr><th scope="col">Mese</th><th scope="col">Ospiti arrivati</th>
-    <th scope="col">Pernottamenti</th><th scope="col">Soggiorni con ospiti mancanti</th></tr></thead>
+    <th scope="col">Pernottamenti</th><th scope="col">Arrivi esenti sotto i 10 anni</th>
+    <th scope="col">Pernottamenti esenti sotto i 10 anni</th><th scope="col">Soggiorni con ospiti mancanti</th></tr></thead>
     <tbody>${months.map(month => `<tr><th scope="row">${html(month.name)}</th><td>${month.guests}</td>
-    <td>${month.nights}</td><td>${month.missing}</td></tr>`).join('')}</tbody>
-    <tfoot><tr><th scope="row">Totale anno</th><td>${sum('guests')}</td><td>${sum('nights')}</td><td>—</td></tr></tfoot></table>
-    <p>Il riepilogo usa le prenotazioni confermate di tutti i canali e il numero di ospiti salvato nel campo «Ospiti soggetti alla tassa».</p>
+    <td>${month.nights}</td><td>${month.exemptGuests}</td><td>${month.exemptNights}</td><td>${month.missing}</td></tr>`).join('')}</tbody>
+    <tfoot><tr><th scope="row">Totale anno</th><td>${sum('guests')}</td><td>${sum('nights')}</td><td>${sum('exemptGuests')}</td><td>${sum('exemptNights')}</td><td>—</td></tr></tfoot></table>
+    <p>Il riepilogo usa le prenotazioni confermate di tutti i canali. Gli ospiti e i pernottamenti totali includono i bambini sotto i 10 anni, riportati anche nelle colonne degli esenti.</p>
     <p>Gli ospiti sono conteggiati nel mese di check-in. Un pernottamento corrisponde a una persona per una notte. Le notti si ripartiscono per mese e la data di check-out è esclusa.</p>
     <p>I soggiorni senza numero di ospiti sono segnalati in ogni mese interessato. I totali di ospiti e pernottamenti di quei mesi sono parziali.</p>
     </body></html>`;
@@ -405,7 +413,8 @@ function stayCard(row) {
   <span class="badge">${confirmed ? 'Confermata' : 'Richiesta'}</span></div>
   <details><summary>Dettagli prenotazione</summary>
   <p class="muted">${html(homeName(row.home))} · ${italianDate(row.start)} – ${italianDate(row.end)}</p>
-  ${row.tax_paid ? `<p class="muted">Tassa versata il ${italianDate(row.tax_paid)}</p>` : `<form data-action="guests" data-stay="${row.id}"><label>Ospiti soggetti alla tassa<input type="number" min="1" max="1000" name="guests" value="${row.guests ?? ''}" required></label><button>Salva ospiti</button></form>`}
+  ${row.tax_paid ? `<p class="muted">Tassa versata il ${italianDate(row.tax_paid)}</p>` : ''}
+  <form data-action="guests" data-stay="${row.id}"><label>Ospiti totali<input type="number" min="1" max="1000" name="guests" value="${row.guests ?? ''}" required></label><label>Bambini sotto i 10 anni<input name="children_under_ten" type="number" min="0" max="1000" value="${row.children_under_ten ?? 0}" required></label><button>Salva ospiti</button></form>
   </details>
   <details><summary>Dettaglio prezzi</summary>
   <dl>${airbnb ? `<div><dt>Costo stanza</dt><dd>${euros(row.room)}</dd></div>
@@ -426,7 +435,7 @@ function stayCard(row) {
     <form data-action="payout" data-stay="${row.id}"><div class="pair"><label>Data<input type="date" name="paid" value="${row.paid || today}" required></label>
     <label>Importo in euro<input name="received" inputmode="decimal" value="${row.received == null ? '' : (row.received / 100).toFixed(2).replace('.', ',')}" required></label></div><button>Salva accredito</button></form>
   </details>` : ''}
-  ${confirmed && !airbnb && row.guests && !row.tax_paid ? `<details><summary>Registra versamento</summary>
+  ${confirmed && !airbnb && tax(row) > 0 && !row.tax_paid ? `<details><summary>Registra versamento</summary>
     <form data-action="tax" data-stay="${row.id}"><label>Data di versamento<input type="date" name="day" value="${today}" required></label><button>Segna come versata</button></form></details>` : ''}
   <form data-action="remove" data-stay="${row.id}"><button type="submit" class="outline danger">Cancella prenotazione</button></form>
   </article>`;
@@ -516,7 +525,7 @@ document.addEventListener('submit', async event => {
     } else if (form.id === 'manual-stay') {
       await api('stays', {
         home:Number(data.home), platform:data.platform, start:data.start, end:data.end,
-        code:data.code.trim() || null, guests:data.guests ? Number(data.guests) : null,
+        code:data.code.trim() || null, guests:data.guests ? Number(data.guests) : null, children_under_ten:Number(data.children_under_ten),
         amount:data.amount.trim() ? cents(data.amount) : null,
         fee:data.fee?.trim() ? cents(data.fee) : null,
       });
@@ -531,7 +540,10 @@ document.addEventListener('submit', async event => {
         'Cancellare questa prenotazione e gli eventuali accrediti o versamenti associati?'
       )) return;
       if (action === 'match') data.confirmation = Number(confirmation);
-      if (action === 'guests') data.guests = Number(data.guests);
+      if (action === 'guests') {
+        data.guests = Number(data.guests);
+        data.children_under_ten = Number(data.children_under_ten);
+      }
       if (action === 'payout') data.received = cents(data.received);
       await api(`stays/${stay}/${action}`, data);
     }
